@@ -33,6 +33,7 @@ export interface TransactionInput {
   note?: string;
   recurringId?: string;
   occurrenceKey?: string;
+  sourceDraftId?: string;
 }
 
 export interface StartPeriodInput {
@@ -142,6 +143,7 @@ function buildTransaction(state: AppData, input: TransactionInput, now: string):
     updatedAt: now,
     recurringId: input.recurringId,
     occurrenceKey: input.occurrenceKey,
+    sourceDraftId: input.sourceDraftId,
   };
 }
 
@@ -179,6 +181,7 @@ export function reducer(state: AppData, action: Action): AppData {
     }
 
     case 'addTransaction': {
+      if (action.input.sourceDraftId && state.transactions.some((item) => item.sourceDraftId === action.input.sourceDraftId)) return state;
       const now = action.now ?? new Date().toISOString();
       const tx = buildTransaction(state, action.input, now);
       return touch({

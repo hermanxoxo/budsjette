@@ -14,6 +14,8 @@ import { coreCategories, displayName, description, kinds, sub, stats, periodText
 import { formatDayFull, diffDays, today } from '@/lib/date';
 import { signedAmount } from '@/lib/calc';
 import { iconFor } from '@/lib/icons';
+import { PendingPayments } from '@/features/applepay/PendingPayments';
+import type { ApplePayDraft } from '@/features/applepay/client';
 
 export function EntryRows({
   data,
@@ -72,12 +74,14 @@ export function Overview({
   rows,
   open,
   edit,
+  openPaymentDraft,
 }: {
   data: AppData;
   p: BudgetPeriod;
   rows: Transaction[];
   open: (i: number) => void;
   edit: (t: Transaction) => void;
+  openPaymentDraft: (draft: ApplePayDraft) => void;
 }) {
   const [referenceDate, setReferenceDate] = useState(today());
   useEffect(() => {
@@ -129,6 +133,7 @@ export function Overview({
           <span>L&#248;pende forbruk per dag: {p.status === 'active' ? kr(runningDailyOre) : '-'}</span>
         </div>
       </section>
+      <PendingPayments onOpen={openPaymentDraft} />
       <section className="overview-budget">
         <div className="row overview-section-head">
           <h2>Mitt budsjett</h2>

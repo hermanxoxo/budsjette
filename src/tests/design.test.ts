@@ -3,6 +3,7 @@ import { it, expect } from 'vitest';
 
 const globalCss = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
 const financeCss = readFileSync(new URL('../features/finance/finance.css', import.meta.url), 'utf8');
+const pwaPlugin = readFileSync(new URL('../../build/pwa-plugin.ts', import.meta.url), 'utf8');
 
 it('defines the fintech palette, typography and responsive budget card layouts', () => {
   expect(globalCss).toContain('--c-bg: 245 247 246');
@@ -17,4 +18,11 @@ it('defines the fintech palette, typography and responsive budget card layouts',
   expect(financeCss).toContain('grid-template-columns: 1fr');
   expect(financeCss).toContain('font-variant-numeric: tabular-nums');
   expect(financeCss).toContain('.dark .finance');
+});
+
+it('includes push notifications, click-through navigation and badge handling in the service worker', () => {
+  expect(pwaPlugin).toContain("self.addEventListener('push'");
+  expect(pwaPlugin).toContain("self.addEventListener('notificationclick'");
+  expect(pwaPlugin).toContain('setAppBadge');
+  expect(pwaPlugin).toContain('clearAppBadge');
 });

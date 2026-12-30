@@ -16,6 +16,7 @@ import { CategorySheet } from '@/features/budget/CategorySheet';
 import { RecurringSheet } from '@/features/budget/RecurringSheet';
 import { SettingsSheet } from '@/features/settings/Settings';
 import { SyncPanel } from '@/features/settings/SyncPanel';
+import { ApplePaySettings } from '@/features/applepay/ApplePaySettings';
 import { periodText } from './model';
 
 function PeriodForm({
@@ -180,21 +181,7 @@ export function Manage({
           </button>
         )}
       </section>
-      <section className="card">
-        <h2>Apple Pay og varsler</h2>
-        <p className="mt-2 text-sm text-muted">
-          Apple Pay-proben er aktiv. Testen viser om Snarveier sender beløp, butikknavn og dato.
-          Den lagrer ingen betalinger og sender ikke pushvarsel.
-        </p>
-        <a
-          className="soft mt-3 inline-flex min-h-10 items-center"
-          href="https://github.com/hermanxoxo/budsjette/blob/main/supabase/apple-pay-probe.md"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Oppsett på iPhone
-        </a>
-      </section>
+      {!guest && <ApplePaySettings />}
       {adapter instanceof OpenStorage ? (
         <section className="card">
           <h2>Åpent fellesbudsjett</h2>

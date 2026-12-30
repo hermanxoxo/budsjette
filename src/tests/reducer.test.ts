@@ -7,6 +7,23 @@ import { KR, dataWithPeriod } from './helpers';
 const NOW = '2026-11-21T09:00:00.000Z';
 
 describe('registrering av utgift', () => {
+  it('hindrer dobbeltføring fra samme Apple Pay-utkast', () => {
+    const { data, cat } = dataWithPeriod();
+    const input = {
+      kind: 'expense' as const,
+      amountOre: KR(123.45),
+      categoryId: cat('mat'),
+      subcategoryName: 'Testbutikk',
+      date: '2026-11-21',
+      sourceDraftId: 'draft-apple-pay-once',
+    };
+    const once = reducer(data, { type: 'addTransaction', now: NOW, input });
+    const twice = reducer(once, { type: 'addTransaction', now: NOW, input });
+    expect(once.transactions).toHaveLength(1);
+    expect(twice.transactions).toHaveLength(1);
+    expect(twice.transactions[0].sourceDraftId).toBe(input.sourceDraftId);
+  });
+
   it('legger til transaksjonen i riktig periode', () => {
     const { data, period, cat } = dataWithPeriod();
 

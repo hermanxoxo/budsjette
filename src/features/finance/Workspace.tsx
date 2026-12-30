@@ -21,6 +21,7 @@ import { Plan } from './Plan';
 import { Ledger } from './Ledger';
 import { Manage } from './Manage';
 import { periodText } from './model';
+import { announcePendingPaymentsChanged, applePayRequest, getApplePayToken, updateAppBadge, type ApplePayDraft, type ApplePaySuggestion } from '@/features/applepay/client';
 import './finance.css';
 
 const Insights = lazy(() => import('./Insights'));
@@ -34,12 +35,13 @@ export interface Editor {
   salary?: boolean;
 }
 export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (form: Editor) => void }) {
-  const { saveError, adapter } = useAppStore();
+  const { saveError, adapter, flush } = useAppStore();
   const sync = useCloudSync();
   const guest = !!sharedEdit;
   const [selection, setSelection] = useState('');
   const [page, go] = useState(Math.max(0, paths.indexOf(location.hash.slice(2))));
   const [editor, setEditor] = useState<Editor>();
+  const [paymentDraft, setPaymentDraft] = useState<{ draft: ApplePayDraft; suggestion: ApplePaySuggestion | null }>();
   const [dirty, setDirty] = useState(false);
   const periods = sortPeriods(data.periods).reverse();
   const p = periods.find((x) => x.id === selection) ?? findActivePeriod(periods) ?? periods[0];
@@ -65,6 +67,37 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
     else setEditor(args);
   }
   const edit = (entry: Transaction) => form({ entry });
+  const confirmDraft = async (id: string, categoryId: string, subcategoryName: string | null) => {
+    const token = getApplePayToken();
+    if (!token) throw new Error('Apple Pay-tokenet mangler på denne enheten.');
+    await applePayRequest(token, 'confirm', { id, categoryId, subcategoryName });
+    const result = await applePayRequest<{ pending: number }>(token, 'status');
+    updateAppBadge(result.pending);
+    announcePendingPaymentsChanged();
+    setPaymentDraft(undefined);
+  };
+  const openPaymentDraft = async (draft: ApplePayDraft) => {
+    const token = getApplePayToken();
+    if (!token) return;
+    try {
+      const result = await applePayRequest<{ draft: ApplePayDraft; suggestion: ApplePaySuggestion | null }>(token, 'get_draft', { id: draft.id });
+      const existing = data.transactions.find((transaction) => transaction.sourceDraftId === draft.id);
+      if (existing) {
+        await flush();
+        if (existing.categoryId) await confirmDraft(draft.id, existing.categoryId, existing.subcategoryName);
+        return;
+      }
+      setPaymentDraft(result);
+    } catch {
+      // A draft can be dismissed or confirmed from another device while this screen is open.
+    }
+  };
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('applePayDraft');
+    if (!id) return;
+    history.replaceState(null, '', `${location.pathname}#/oversikt`);
+    void openPaymentDraft({ id, merchant: '', card_label: null, amount_minor: 0, occurred_at: '', is_simulated: false, status: 'pending', created_at: '' });
+  }, []);
   useEffect(() => {
     if (p && location.hash === '#/ny') {
       form();
@@ -152,7 +185,7 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
           </div>
         )}
         {!guest && sync.error && <p role="alert">{sync.error}</p>}
-        {p && page === 0 && <Overview data={data} p={p} rows={rows} edit={edit} open={open} />}
+        {p && page === 0 && <Overview data={data} p={p} rows={rows} edit={edit} open={open} openPaymentDraft={(draft) => void openPaymentDraft(draft)} />}
         {p && page === 1 && (
           <Plan
             key={p.id}
@@ -196,6 +229,38 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
           }
         />
       )}
+      {paymentDraft && p && (
+        <TransactionSheet
+          open
+          onClose={() => setPaymentDraft(undefined)}
+          defaultKind="expense"
+          defaultDate={dateInLocalTime(paymentDraft.draft.occurred_at)}
+          defaultCategoryId={data.categories.some((category) => category.id === paymentDraft.suggestion?.category_id && !category.archived)
+            ? paymentDraft.suggestion?.category_id : undefined}
+          defaultSubcategoryName={paymentDraft.suggestion?.subcategory_name}
+          initialAmountOre={paymentDraft.draft.amount_minor}
+          initialNote={paymentDraft.draft.merchant}
+          sourceDraftId={paymentDraft.draft.id}
+          isSimulated={paymentDraft.draft.is_simulated}
+          onSimulationClose={() => {
+            const token = getApplePayToken();
+            if (token) void applePayRequest<{ pending: number }>(token, 'dismiss', { id: paymentDraft.draft.id })
+              .then((result) => { updateAppBadge(result.pending); announcePendingPaymentsChanged(); }).catch(() => undefined);
+          }}
+          onDraftSaved={(id, categoryId, subcategoryName) => {
+            if (!categoryId) return;
+            window.setTimeout(() => {
+              void flush().then(() => confirmDraft(id, categoryId, subcategoryName)).catch(() => undefined);
+            }, 0);
+          }}
+        />
+      )}
     </div>
   );
+}
+
+function dateInLocalTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return today();
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 }

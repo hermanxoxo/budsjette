@@ -114,6 +114,8 @@ export interface Transaction {
   recurringId?: string;
   /** '<recurringId>:<forfallsdato>' – garanterer at samme forekomst bare bokføres én gang. */
   occurrenceKey?: string;
+  /** Apple Pay-utkastet som opprettet føringen, for å hindre dobbel bekreftelse. */
+  sourceDraftId?: string;
 }
 
 /** Ekstra inntekt er en transaksjon med kind === 'income'. */

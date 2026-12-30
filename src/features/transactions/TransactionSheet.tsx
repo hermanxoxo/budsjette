@@ -27,7 +27,14 @@ export interface TransactionSheetProps {
   duplicate?: Transaction;
   defaultKind?: TransactionKind;
   defaultCategoryId?: string | null;
+  defaultSubcategoryName?: string | null;
   defaultDate?: ISODate;
+  initialAmountOre?: Ore;
+  initialNote?: string;
+  sourceDraftId?: string;
+  isSimulated?: boolean;
+  onDraftSaved?: (draftId: string, categoryId: string | null, subcategoryName: string | null) => void;
+  onSimulationClose?: () => void;
 }
 
 export function TransactionSheet({
@@ -37,7 +44,14 @@ export function TransactionSheet({
   duplicate,
   defaultKind = 'expense',
   defaultCategoryId,
+  defaultSubcategoryName,
   defaultDate,
+  initialAmountOre,
+  initialNote,
+  sourceDraftId,
+  isSimulated = false,
+  onDraftSaved,
+  onSimulationClose,
 }: TransactionSheetProps) {
   const { data, dispatch, adapter } = useAppStore();
   const toast = useToast();
@@ -74,7 +88,7 @@ export function TransactionSheet({
       setSharedDescription(editing.sharedDescription ?? '');
       setKind(editing.kind);
     } else {
-      setAmountOre(duplicate?.amountOre ?? null);
+      setAmountOre(duplicate?.amountOre ?? initialAmountOre ?? null);
       // Forhåndsvelg sist brukte kategori, men lås ingenting.
       setCategoryId(
         duplicate?.categoryId ??
@@ -84,12 +98,12 @@ export function TransactionSheet({
             : null) ??
           null,
       );
-      setSubcategory(duplicate?.subcategoryName ?? duplicate?.sharedSubcategory ?? '');
+      setSubcategory(duplicate?.subcategoryName ?? duplicate?.sharedSubcategory ?? defaultSubcategoryName ?? '');
       setDate(defaultDate ?? today());
-      setNote(duplicate?.note ?? duplicate?.sharedDescription ?? '');
+      setNote(duplicate?.note ?? duplicate?.sharedDescription ?? initialNote ?? '');
       setKind(defaultKind);
     }
-  }, [open, editing, duplicate, defaultCategoryId, defaultDate, defaultKind, data.settings.lastUsed, expenseCategories]);
+  }, [open, editing, duplicate, defaultCategoryId, defaultSubcategoryName, defaultDate, defaultKind, initialAmountOre, initialNote, data.settings.lastUsed, expenseCategories]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
 
@@ -121,6 +135,12 @@ export function TransactionSheet({
 
   const handleSave = () => {
     setSubmitted(true);
+    if (isSimulated) {
+      toast.success('Simulering lukket. Ingen føring ble lagret.');
+      onSimulationClose?.();
+      onClose();
+      return;
+    }
     if (!canSave || amountOre === null) return;
 
     if (!data.periods.length) {
@@ -135,6 +155,7 @@ export function TransactionSheet({
       subcategoryName: subcategory.trim() || null,
       date,
       note: note.trim(),
+      sourceDraftId,
     };
 
     if (editing) {
@@ -151,6 +172,7 @@ export function TransactionSheet({
     } else {
       dispatch({ type: 'addTransaction', input: payload });
       toast.success(`${formatOre(amountOre)} registrert.`);
+      if (sourceDraftId) onDraftSaved?.(sourceDraftId, categoryId, subcategory.trim() || null);
     }
     onClose();
   };
@@ -203,9 +225,11 @@ export function TransactionSheet({
       <Sheet
         open={open}
         onClose={onClose}
-        title={editing ? 'Rediger registrering' : 'Ny registrering'}
+        title={editing ? 'Rediger registrering' : isSimulated ? 'Simulert Apple Pay-kjøp' : 'Ny registrering'}
         description={
-          targetPeriod
+          isSimulated
+            ? 'Testdata – Lagre lukker testen uten å påvirke budsjettet.'
+            : targetPeriod
             ? `Føres på periode ${targetPeriod.index} · ${targetPeriod.startDate.split('-').reverse().join('.')}`
             : 'Datoen ligger utenfor lønnsperiodene dine'
         }
@@ -223,8 +247,8 @@ export function TransactionSheet({
                 <span className="sr-only sm:not-sr-only">Slett</span>
               </Button>
             )}
-            <Button size="lg" fullWidth onClick={handleSave} disabled={submitted && !canSave}>
-              {editing ? 'Lagre endringer' : 'Lagre'}
+            <Button size="lg" fullWidth onClick={handleSave} disabled={!isSimulated && submitted && !canSave}>
+              {editing ? 'Lagre endringer' : isSimulated ? 'Lukk simulering' : 'Lagre'}
             </Button>
           </div>
         }

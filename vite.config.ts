@@ -21,9 +21,7 @@ export default defineConfig(({ command }) => ({
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
-        manualChunks: {
-          charts: ['recharts'],
-        },
+        manualChunks: (id) => (id.includes('/node_modules/recharts/') ? 'charts' : undefined),
       },
     },
   },

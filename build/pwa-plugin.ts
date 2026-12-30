@@ -85,6 +85,45 @@ self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
 });
 
+self.addEventListener('push', (event) => {
+  let message = {};
+  try { message = event.data ? event.data.json() : {}; } catch { message = {}; }
+  const title = typeof message.title === 'string' ? message.title : 'Budsjette';
+  const options = {
+    body: typeof message.body === 'string' ? message.body : 'Du har en ny oppdatering.',
+    icon: BASE + 'icons/icon-192.png',
+    badge: BASE + 'icons/icon-192.png',
+    tag: typeof message.draftId === 'string' ? 'apple-pay-' + message.draftId : 'budsjette-test',
+    renotify: false,
+    data: { url: typeof message.url === 'string' ? message.url : BASE },
+  };
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, options);
+    const badge = Number(message.badgeCount);
+    if (Number.isFinite(badge) && badge > 0) await self.navigator.setAppBadge?.(badge);
+    else if (Number.isFinite(badge)) await self.navigator.clearAppBadge?.();
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const requested = new URL(event.notification.data?.url || BASE, self.location.origin);
+  const target = requested.origin === self.location.origin && requested.pathname.startsWith(BASE)
+    ? requested.href
+    : new URL(BASE, self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin === self.location.origin && 'navigate' in client) {
+        await client.navigate(target);
+        await client.focus();
+        return;
+      }
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
