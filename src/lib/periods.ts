@@ -95,7 +95,7 @@ export function createPeriod(input: CreatePeriodInput): BudgetPeriod {
 }
 
 export function periodContains(period: BudgetPeriod, date: ISODate): boolean {
-  return date >= period.startDate && date <= period.endDate;
+  return date >= period.startDate && (period.status === 'active' || date <= period.endDate);
 }
 
 /** Antall dager i perioden, inklusiv både start- og sluttdato. */
@@ -130,7 +130,7 @@ export function findPeriodForDate(
   periods: readonly BudgetPeriod[],
   date: ISODate,
 ): BudgetPeriod | undefined {
-  return periods.find((p) => periodContains(p, date));
+  return sortPeriods(periods).reverse().find((p) => periodContains(p, date));
 }
 
 /** Den aktive perioden (det skal alltid finnes maks én). */

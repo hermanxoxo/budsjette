@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '@/App';
@@ -22,6 +23,7 @@ function renderApp() {
         <App />
       </ToastProvider>
     </AppStoreProvider>,
+    { wrapper: StrictMode },
   );
 }
 
@@ -35,11 +37,22 @@ async function completeOnboarding(user: ReturnType<typeof userEvent.setup>) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
   localStorage.clear();
   window.location.hash = '';
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('appen fra ende til ende', () => {
   it('kjører onboarding, registrerer en utgift og lagrer den', async () => {
@@ -130,11 +143,9 @@ describe('appen fra ende til ende', () => {
     renderApp();
     await completeOnboarding(user);
 
-    await user.click(await screen.findByRole('button', { name: 'Analyse' }));
+    await user.click(await screen.findByRole('button', { name: 'Innsikt' }));
     // Analysesiden lastes dynamisk, så den trenger litt mer tid enn standard.
-    expect(
-      await screen.findByRole('heading', { name: 'Analyse' }, { timeout: 15_000 }),
-    ).toBeTruthy();
-    expect(await screen.findByText('Ingen registreringer i denne perioden')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Innsikt' }, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByText('Ingen registreringer i denne perioden', {}, { timeout: 15000 })).toBeTruthy();
   }, 25_000);
 });

@@ -63,7 +63,7 @@ export function RecurringSheet({
   }, [open, editing]);
 
   const categories = data.categories
-    .filter((c) => !c.archived)
+    .filter((c) => !c.archived && c.id !== 'group_inntekt')
     .sort((a, b) => a.sortOrder - b.sortOrder);
   const selectedCategory = categories.find((c) => c.id === categoryId);
 
@@ -171,7 +171,11 @@ export function RecurringSheet({
             </div>
           </Field>
 
-          <Field label="Første forfallsdato" htmlFor={`${ids}-date`} hint="Alle senere forfall beregnes fra denne datoen.">
+          <Field
+            label="Første forfallsdato"
+            htmlFor={`${ids}-date`}
+            hint="Alle senere forfall beregnes fra denne datoen."
+          >
             <DateInput id={`${ids}-date`} value={anchorDate} onChange={setAnchorDate} label="Forfallsdato" />
           </Field>
 

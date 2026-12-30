@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Subcategory } from '@/types';
 import { normalizeSubcategoryName } from '@/lib/suggestions';
 import { useAppStore } from '@/state/AppStore';
@@ -165,7 +165,10 @@ export function SubcategoryManager({ categoryId }: { categoryId: string }) {
                 ) : (
                   <>
                     <div className="min-w-0 flex-1 py-2">
-                      <p className="truncate text-sm text-ink">{sub.name}</p>
+                      <p className="truncate text-sm text-ink">
+                        {sub.name}
+                        {sub.archived ? ' · Arkivert' : ''}
+                      </p>
                       <p className={cx('text-xs', count ? 'text-muted' : 'text-faint')}>
                         {count
                           ? `${count} registrering${count === 1 ? '' : 'er'}`
@@ -175,13 +178,26 @@ export function SubcategoryManager({ categoryId }: { categoryId: string }) {
                       </p>
                     </div>
                     {sub.source === 'user' && count === 0 && <Badge>Egen</Badge>}
-                    <IconButton icon={Pencil} label={`Gi nytt navn til ${sub.name}`} onClick={() => startEdit(sub)} />
                     <IconButton
-                      icon={Trash2}
-                      tone="danger"
-                      label={`Slett ${sub.name}`}
-                      onClick={() => setToDelete(sub)}
+                      icon={sub.archived ? ArchiveRestore : Archive}
+                      label={`${sub.archived ? 'Gjenopprett' : 'Arkiver'} ${sub.name}`}
+                      onClick={() =>
+                        dispatch({ type: 'archiveSubcategory', id: sub.id, archived: !sub.archived })
+                      }
                     />
+                    <IconButton
+                      icon={Pencil}
+                      label={`Gi nytt navn til ${sub.name}`}
+                      onClick={() => startEdit(sub)}
+                    />
+                    {!data.periods.some((p) => p.allocations.some((a) => a.children?.[sub.id])) && (
+                      <IconButton
+                        icon={Trash2}
+                        tone="danger"
+                        label={`Slett ${sub.name}`}
+                        onClick={() => setToDelete(sub)}
+                      />
+                    )}
                   </>
                 )}
               </li>

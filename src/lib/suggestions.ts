@@ -37,7 +37,7 @@ export function suggestSubcategories(
   limit = 8,
 ): SuggestionItem[] {
   const trimmed = query.trim();
-  const pool = categoryId ? subcategories.filter((s) => s.categoryId === categoryId) : subcategories;
+  const pool = subcategories.filter((s) => !s.archived && (!categoryId || s.categoryId === categoryId));
 
   return pool
     .map((s) => ({ item: s, score: scoreMatch(s.name, trimmed) }))
@@ -68,7 +68,7 @@ export function topSubcategories(
   limit = 6,
 ): Subcategory[] {
   return subcategories
-    .filter((s) => s.categoryId === categoryId && s.useCount > 0)
+    .filter((s) => !s.archived && s.categoryId === categoryId && s.useCount > 0)
     .slice()
     .sort((a, b) => b.useCount - a.useCount || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''))
     .slice(0, limit);
@@ -83,19 +83,14 @@ export function suggestAmount(
   if (!subcategoryName) return null;
   const needle = subcategoryName.trim().toLowerCase();
   const matches = transactions
-    .filter(
-      (t) =>
-        t.categoryId === categoryId &&
-        (t.subcategoryName ?? '').trim().toLowerCase() === needle,
-    )
+    .filter((t) => t.categoryId === categoryId && (t.subcategoryName ?? '').trim().toLowerCase() === needle)
     .slice(-5);
   if (matches.length < 2) return null;
 
   // Median er mindre følsom for enkeltstående store kjøp enn gjennomsnitt.
   const sorted = matches.map((t) => t.amountOre).sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  const median =
-    sorted.length % 2 === 0 ? Math.round((sorted[mid - 1] + sorted[mid]) / 2) : sorted[mid];
+  const median = sorted.length % 2 === 0 ? Math.round((sorted[mid - 1] + sorted[mid]) / 2) : sorted[mid];
 
   // Bare foreslå når beløpene er noenlunde stabile (maks 25 % spredning).
   const spread = (sorted[sorted.length - 1] - sorted[0]) / Math.max(1, median);

@@ -1,6 +1,7 @@
 import type { AppData, BudgetPeriod, Subcategory, Transaction } from '@/types';
 import { APP_VERSION, SCHEMA_VERSION } from '@/lib/storage';
-import { findPeriodForDate } from '@/lib/periods';
+import { addDays } from '@/lib/date';
+import { sortPeriods, findPeriodForDate } from '@/lib/periods';
 
 /**
  * Treveis sammenslåing av to versjoner av dataene.
@@ -79,8 +80,10 @@ function mergeCollection<T extends Entity>(base: T[] | null, local: T[], remote:
 
     if (l && r) {
       if (same(l, r)) result.push(l);
-      else if (b && same(b, l)) result.push(r); // bare skyen har endret
-      else if (b && same(b, r)) result.push(l); // bare denne enheten har endret
+      else if (b && same(b, l))
+        result.push(r); // bare skyen har endret
+      else if (b && same(b, r))
+        result.push(l); // bare denne enheten har endret
       else result.push(updatedAtOf(r) > updatedAtOf(l) ? r : l); // begge – nyeste vinner
       continue;
     }
@@ -98,10 +101,9 @@ function mergeCollection<T extends Entity>(base: T[] | null, local: T[], remote:
 }
 
 function mergeSettings(base: AppData | null, local: AppData, remote: AppData): AppData['settings'] {
-  const keys = new Set([
-    ...Object.keys(local.settings),
-    ...Object.keys(remote.settings),
-  ]) as Set<keyof AppData['settings']>;
+  const keys = new Set([...Object.keys(local.settings), ...Object.keys(remote.settings)]) as Set<
+    keyof AppData['settings']
+  >;
   const out: Record<string, unknown> = {};
   for (const key of keys) {
     const l = local.settings[key];
@@ -143,18 +145,25 @@ export function alignToRemote(local: AppData, remote: AppData): AppData {
   for (const c of local.categories) {
     const match =
       (c.coreKey && remote.categories.find((r) => r.coreKey === c.coreKey)) ||
-      remote.categories.find((r) => !r.coreKey && !c.coreKey && r.name.toLowerCase() === c.name.toLowerCase());
+      remote.categories.find(
+        (r) => !r.coreKey && !c.coreKey && r.name.toLowerCase() === c.name.toLowerCase(),
+      );
     if (match) catMap.set(c.id, match.id);
   }
   const cat = (id: string | null) => (id && catMap.get(id)) ?? id;
 
-  const overlaps = (a: BudgetPeriod, b: BudgetPeriod) => a.startDate <= b.endDate && b.startDate <= a.endDate;
+  const overlaps = (a: BudgetPeriod, b: BudgetPeriod) =>
+    (b.status === 'active' || a.startDate <= b.endDate) &&
+    (a.status === 'active' || b.startDate <= a.endDate);
   const droppedPeriods = new Set(
     local.periods.filter((p) => remote.periods.some((r) => overlaps(p, r))).map((p) => p.id),
   );
   const keptPeriods = local.periods
     .filter((p) => !droppedPeriods.has(p.id))
-    .map((p) => ({ ...p, allocations: p.allocations.map((a) => ({ ...a, categoryId: cat(a.categoryId) as string })) }));
+    .map((p) => ({
+      ...p,
+      allocations: p.allocations.map((a) => ({ ...a, categoryId: cat(a.categoryId) as string })),
+    }));
   const allPeriods = [...remote.periods, ...keptPeriods];
 
   return {
@@ -185,8 +194,7 @@ export function mergeData(base: AppData | null, local: AppData, remote: AppData)
     schemaVersion: SCHEMA_VERSION,
     settings: mergeSettings(base, local, remote),
     meta: {
-      createdAt:
-        local.meta.createdAt < remote.meta.createdAt ? local.meta.createdAt : remote.meta.createdAt,
+      createdAt: local.meta.createdAt < remote.meta.createdAt ? local.meta.createdAt : remote.meta.createdAt,
       updatedAt: new Date().toISOString(),
       appVersion: APP_VERSION,
     },
@@ -239,8 +247,7 @@ export function reconcile(data: AppData): AppData {
       subByKey.set(key, {
         ...existing,
         useCount: Math.max(existing.useCount, s.useCount),
-        lastUsedAt:
-          (s.lastUsedAt ?? '') > (existing.lastUsedAt ?? '') ? s.lastUsedAt : existing.lastUsedAt,
+        lastUsedAt: (s.lastUsedAt ?? '') > (existing.lastUsedAt ?? '') ? s.lastUsedAt : existing.lastUsedAt,
         source: existing.source === 'user' || s.source === 'user' ? 'user' : 'seed',
       });
     }
@@ -260,5 +267,19 @@ export function reconcile(data: AppData): AppData {
     );
   }
 
-  return { ...data, transactions, subcategories, periods };
+  // Samtidig periodebytte og registrering på ulike enheter må følge samme grense.
+  const ordered = sortPeriods(periods);
+  const bounded = ordered.map((p, i) => {
+    const next = ordered[i + 1];
+    if (!next || p.status !== 'closed' || next.startDate <= p.startDate) return p;
+    const endDate = addDays(next.startDate, -1);
+    return { ...p, endDate, expectedNextPayday: next.startDate };
+  });
+  const assigned = transactions.map((t) => {
+    const period = bounded.find(
+      (p) => p.startDate <= t.date && (p.status === 'active' || p.endDate >= t.date),
+    );
+    return period && period.id !== t.periodId ? { ...t, periodId: period.id } : t;
+  });
+  return { ...data, transactions: assigned, subcategories, periods: bounded };
 }

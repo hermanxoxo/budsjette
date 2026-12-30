@@ -12,7 +12,7 @@ import type {
   UserSettings,
 } from '@/types';
 import { createId } from '@/lib/id';
-import { today } from '@/lib/date';
+import { today, isISODate } from '@/lib/date';
 import { createPeriod, findActivePeriod, resolvePeriodForDate, sortPeriods } from '@/lib/periods';
 import { normalizeSubcategoryName } from '@/lib/suggestions';
 import { APP_VERSION, SCHEMA_VERSION } from '@/lib/storage';
@@ -23,6 +23,8 @@ import { APP_VERSION, SCHEMA_VERSION } from '@/lib/storage';
  */
 
 export interface TransactionInput {
+  sharedDescription?: string;
+  sharedSubcategory?: string;
   kind: TransactionKind;
   amountOre: Ore;
   categoryId: string | null;
@@ -34,6 +36,7 @@ export interface TransactionInput {
 }
 
 export interface StartPeriodInput {
+  plannedPayday?: ISODate;
   startDate: ISODate;
   netSalaryOre: Ore;
   allocations: BudgetAllocation[];
@@ -59,7 +62,15 @@ export type Action =
   | { type: 'setPeriodSalary'; periodId: string; amountOre: Ore }
   | { type: 'setAllocation'; periodId: string; categoryId: string; amountOre: Ore }
   | { type: 'setAllocations'; periodId: string; allocations: BudgetAllocation[] }
-  | { type: 'setPeriodStartDate'; periodId: string; startDate: ISODate }
+  | {
+      type: 'setPeriodStartDate';
+      periodId: string;
+      startDate: ISODate;
+      plannedPayday?: ISODate;
+      salary?: Ore;
+    }
+  | { type: 'archiveSubcategory'; id: string; archived: boolean }
+  | { type: 'extendCategories'; categories: BudgetCategory[]; subcategories: Subcategory[] }
   | { type: 'startNewPeriod'; input: StartPeriodInput; now?: string }
   | { type: 'updateSettings'; patch: Partial<UserSettings> }
   | { type: 'addCategory'; category: Omit<BudgetCategory, 'id' | 'sortOrder' | 'archived'> }
@@ -126,6 +137,8 @@ function buildTransaction(state: AppData, input: TransactionInput, now: string):
     subcategoryName: input.subcategoryName ? normalizeSubcategoryName(input.subcategoryName) : null,
     date: input.date,
     note: input.note?.trim() || undefined,
+    sharedDescription: input.sharedDescription,
+    sharedSubcategory: input.sharedSubcategory,
     createdAt: now,
     updatedAt: now,
     recurringId: input.recurringId,
@@ -209,8 +222,7 @@ export function reducer(state: AppData, action: Action): AppData {
       const next: Transaction = {
         ...current,
         ...patch,
-        amountOre:
-          patch.amountOre !== undefined ? Math.abs(Math.round(patch.amountOre)) : current.amountOre,
+        amountOre: patch.amountOre !== undefined ? Math.abs(Math.round(patch.amountOre)) : current.amountOre,
         subcategoryName:
           patch.subcategoryName !== undefined
             ? patch.subcategoryName
@@ -268,23 +280,50 @@ export function reducer(state: AppData, action: Action): AppData {
         ),
       });
 
-    case 'setPeriodStartDate': {
-      const period = state.periods.find((p) => p.id === action.periodId);
-      if (!period) return state;
-      const updated = createPeriod({
-        startDate: action.startDate,
-        payday: state.settings.payday,
-        useFixedPayday: state.settings.useFixedPayday,
-        netSalaryOre: period.netSalaryOre,
-        allocations: period.allocations,
-        index: period.index,
+    case 'extendCategories':
+      return touch({
+        ...state,
+        settings: { ...state.settings, categoryPack: 1 },
+        categories: action.categories,
+        subcategories: action.subcategories,
       });
-      const periods = state.periods.map((p) =>
-        p.id === action.periodId
-          ? { ...period, startDate: updated.startDate, endDate: updated.endDate, expectedNextPayday: updated.expectedNextPayday }
-          : p,
-      );
-      // Transaksjoner kan ha falt utenfor den nye perioden – koble dem på nytt.
+    case 'archiveSubcategory':
+      return touch({
+        ...state,
+        subcategories: state.subcategories.map((s) =>
+          s.id === action.id ? { ...s, archived: action.archived } : s,
+        ),
+      });
+    case 'setPeriodStartDate': {
+      const sorted = sortPeriods(state.periods);
+      const i = sorted.findIndex((p) => p.id === action.periodId);
+      const start = action.startDate;
+      if (
+        i < 0 ||
+        !isISODate(start) ||
+        (i > 0 && start <= sorted[i - 1].startDate) ||
+        (sorted[i + 1] && start >= sorted[i + 1].startDate) ||
+        (!i && state.transactions.some((t) => t.date < start)) ||
+        (action.plannedPayday && action.plannedPayday <= start)
+      )
+        return state;
+      const periods = sorted.map((p, j) => {
+        if (j === i - 1) return { ...p, endDate: addDayBefore(start), expectedNextPayday: start };
+        if (j !== i) return p;
+        const plannedPayday = action.plannedPayday || undefined;
+        return {
+          ...p,
+          startDate: start,
+          plannedPayday,
+          netSalaryOre: action.salary ?? p.netSalaryOre,
+          ...(p.status === 'active'
+            ? {
+                expectedNextPayday: plannedPayday ?? p.expectedNextPayday,
+                endDate: plannedPayday ? addDayBefore(plannedPayday) : start > p.endDate ? start : p.endDate,
+              }
+            : {}),
+        };
+      });
       const transactions = state.transactions.map((t) => ({
         ...t,
         periodId: resolvePeriodForDate(periods, t.date, t.periodId) ?? t.periodId,
@@ -297,13 +336,25 @@ export function reducer(state: AppData, action: Action): AppData {
       const { input } = action;
       const active = findActivePeriod(state.periods);
       const sorted = sortPeriods(state.periods);
+      if (
+        !isISODate(input.startDate) ||
+        (sorted.length && input.startDate <= sorted[sorted.length - 1].startDate) ||
+        (input.plannedPayday && input.plannedPayday <= input.startDate)
+      )
+        return state;
       const nextIndex = (sorted[sorted.length - 1]?.index ?? 0) + 1;
 
       const periods = state.periods.map((p) => {
         if (!active || p.id !== active.id) return p;
         // Forrige periode arkiveres og avsluttes dagen før den nye starter.
         const endDate = input.startDate > p.startDate ? addDayBefore(input.startDate) : p.endDate;
-        return { ...p, status: 'closed' as const, closedAt: now, endDate };
+        return {
+          ...p,
+          status: 'closed' as const,
+          closedAt: now,
+          endDate,
+          expectedNextPayday: input.startDate,
+        };
       });
 
       const period = createPeriod({
@@ -317,6 +368,11 @@ export function reducer(state: AppData, action: Action): AppData {
         now,
       });
 
+      if (input.plannedPayday) {
+        period.plannedPayday = input.plannedPayday;
+        period.expectedNextPayday = input.plannedPayday;
+        period.endDate = addDayBefore(input.plannedPayday);
+      }
       const nextPeriods = [...periods, period];
       // Transaksjoner datert inn i den nye perioden flyttes med.
       const transactions = state.transactions.map((t) => ({
@@ -408,11 +464,22 @@ export function reducer(state: AppData, action: Action): AppData {
         : state.subcategories.map((s) => (s.id === action.id ? { ...s, name, source: 'user' as const } : s));
       const finalName = duplicate ? duplicate.name : name;
       const matches = (categoryId: string | null, subName: string | null) =>
-        categoryId === target.categoryId &&
-        (subName ?? '').toLowerCase() === target.name.toLowerCase();
+        categoryId === target.categoryId && (subName ?? '').toLowerCase() === target.name.toLowerCase();
       return touch({
         ...state,
         subcategories,
+        periods: duplicate
+          ? state.periods.map((p) => ({
+              ...p,
+              allocations: p.allocations.map((a) => {
+                if (!a.children?.[target.id]) return a;
+                const children = { ...a.children };
+                children[duplicate.id] = (children[duplicate.id] ?? 0) + children[target.id];
+                delete children[target.id];
+                return { ...a, children };
+              }),
+            }))
+          : state.periods,
         // Behold koblingen i historikken: eksisterende transaksjoner, favoritter og
         // faste utgifter følger med på det nye navnet.
         transactions: state.transactions.map((t) =>
@@ -434,6 +501,9 @@ export function reducer(state: AppData, action: Action): AppData {
     }
 
     case 'deleteSubcategory':
+      if (state.periods.some((p) => p.allocations.some((a) => a.children?.[action.id]))) {
+        return reducer(state, { type: 'archiveSubcategory', id: action.id, archived: true });
+      }
       // Transaksjoner beholder navnet sitt – vi fjerner bare forslaget.
       return touch({
         ...state,

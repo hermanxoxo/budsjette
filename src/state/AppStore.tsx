@@ -90,16 +90,15 @@ export function AppStoreProvider({
   const hasLoaded = useRef(Boolean(initialData));
 
   /* ---------- Innlasting ---------- */
-  const loadStarted = useRef(false);
+  const pendingLoad = useRef<ReturnType<StorageAdapter['load']>>();
   useEffect(() => {
-    // Lastes nøyaktig én gang. Uten denne vakten ville en adapter som bytter
-    // identitet mellom renders lese inn dataene på nytt i en evig løkke.
-    if (initialData || loadStarted.current) return;
-    loadStarted.current = true;
+    if (initialData || hasLoaded.current) return;
     let cancelled = false;
     (async () => {
       try {
-        const stored = await adapter.load();
+        // StrictMode starter effekten på nytt. Gjenbruk lesingen med en ny lytter.
+        pendingLoad.current ??= adapter.load();
+        const stored = await pendingLoad.current;
         if (cancelled) return;
         if (stored) dispatch({ type: 'hydrate', data: stored });
         setStatus('ready');
@@ -112,7 +111,7 @@ export function AppStoreProvider({
         );
         setStatus('error');
       } finally {
-        hasLoaded.current = true;
+        if (!cancelled) hasLoaded.current = true;
       }
     })();
     return () => {

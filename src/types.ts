@@ -57,6 +57,7 @@ export interface BudgetCategory {
 }
 
 export interface Subcategory {
+  archived?: boolean;
   id: string;
   name: string;
   categoryId: string;
@@ -67,11 +68,13 @@ export interface Subcategory {
 }
 
 export interface BudgetAllocation {
+  children?: Record<string, Ore>;
   categoryId: string;
   amountOre: Ore;
 }
 
 export interface BudgetPeriod {
+  plannedPayday?: ISODate;
   id: string;
   /** Løpenummer, 1-basert. Brukes til sortering og visning. */
   index: number;
@@ -92,6 +95,8 @@ export interface BudgetPeriod {
 }
 
 export interface Transaction {
+  sharedDescription?: string;
+  sharedSubcategory?: string;
   id: string;
   /** Perioden transaksjonen tilhører. Utledes av datoen ved opprettelse/endring. */
   periodId: string;
@@ -150,6 +155,7 @@ export interface Favorite {
 export type ThemePreference = 'light' | 'dark' | 'system';
 
 export interface UserSettings {
+  categoryPack?: number;
   onboarded: boolean;
   /** Dag i måneden lønnen vanligvis kommer (1–31). Klippes til siste dag i korte måneder. */
   payday: number;

@@ -17,6 +17,7 @@ const KIND_OPTIONS: { value: TransactionKind; label: string; icon: typeof Receip
   { value: 'expense', label: 'Utgift', icon: Receipt },
   { value: 'saving', label: 'Sparing', icon: PiggyBank },
   { value: 'debt', label: 'Gjeld', icon: CreditCard },
+  { value: 'adjustment', label: 'Refusjon', icon: Receipt },
   { value: 'income', label: 'Inntekt', icon: Banknote },
 ];
 
@@ -25,6 +26,7 @@ export interface TransactionSheetProps {
   onClose: () => void;
   /** Transaksjon som redigeres. Utelates ved ny registrering. */
   editing?: Transaction | null;
+  duplicate?: Transaction;
   defaultKind?: TransactionKind;
   defaultCategoryId?: string | null;
   defaultDate?: ISODate;
@@ -34,6 +36,7 @@ export function TransactionSheet({
   open,
   onClose,
   editing,
+  duplicate,
   defaultKind = 'expense',
   defaultCategoryId,
   defaultDate,
@@ -43,7 +46,10 @@ export function TransactionSheet({
   const ids = useId();
 
   const categories = useMemo(
-    () => data.categories.filter((c) => !c.archived).sort((a, b) => a.sortOrder - b.sortOrder),
+    () =>
+      data.categories
+        .filter((c) => !c.archived || editing?.categoryId === c.id)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
     [data.categories],
   );
 
@@ -52,6 +58,8 @@ export function TransactionSheet({
   const [subcategory, setSubcategory] = useState('');
   const [date, setDate] = useState<ISODate>(today());
   const [note, setNote] = useState('');
+  const [sharedDescription, setSharedDescription] = useState('');
+  const [sharedSubcategory, setSharedSubcategory] = useState('');
   const [kind, setKind] = useState<TransactionKind>(defaultKind);
   const [kindTouched, setKindTouched] = useState(false);
   const [showKindPicker, setShowKindPicker] = useState(false);
@@ -62,26 +70,35 @@ export function TransactionSheet({
   useEffect(() => {
     if (!open) return;
     setSubmitted(false);
-    setKindTouched(false);
+    setKindTouched(!!editing || !!duplicate || defaultKind === 'income');
     if (editing) {
       setAmountOre(editing.amountOre);
       setCategoryId(editing.categoryId);
       setSubcategory(editing.subcategoryName ?? '');
+      setSharedSubcategory(editing.sharedSubcategory ?? '');
       setDate(editing.date);
       setNote(editing.note ?? '');
+      setSharedDescription(editing.sharedDescription ?? '');
       setKind(editing.kind);
       setShowKindPicker(true);
     } else {
-      setAmountOre(null);
+      setAmountOre(duplicate?.amountOre ?? null);
       // Forhåndsvelg sist brukte kategori, men lås ingenting.
-      setCategoryId(defaultCategoryId ?? data.settings.lastUsed?.categoryId ?? null);
-      setSubcategory('');
+      setCategoryId(
+        duplicate?.categoryId ??
+          defaultCategoryId ??
+          (categories.some((c) => c.id === data.settings.lastUsed?.categoryId && c.id !== 'group_inntekt')
+            ? data.settings.lastUsed?.categoryId
+            : null) ??
+          null,
+      );
+      setSubcategory(duplicate?.subcategoryName ?? duplicate?.sharedSubcategory ?? '');
       setDate(defaultDate ?? today());
-      setNote('');
+      setNote(duplicate?.note ?? duplicate?.sharedDescription ?? '');
       setKind(defaultKind);
       setShowKindPicker(defaultKind === 'income');
     }
-  }, [open, editing, defaultCategoryId, defaultDate, defaultKind, data.settings.lastUsed]);
+  }, [open, editing, duplicate, defaultCategoryId, defaultDate, defaultKind, data.settings.lastUsed]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
 
@@ -89,7 +106,7 @@ export function TransactionSheet({
   useEffect(() => {
     if (kindTouched || kind === 'income' || kind === 'adjustment') return;
     if (!selectedCategory) return;
-    setKind(selectedCategory.kind);
+    setKind(selectedCategory.id === 'group_inntekt' ? 'income' : selectedCategory.kind);
   }, [selectedCategory, kindTouched, kind]);
 
   const quickNames = useMemo(() => {
@@ -111,10 +128,10 @@ export function TransactionSheet({
       : submitted && amountOre !== null && amountOre > 100_000_000
         ? 'Beløpet virker urimelig stort. Sjekk at det stemmer.'
         : undefined;
-  const categoryError =
-    submitted && needsCategory && !categoryId ? 'Velg en hovedkategori.' : undefined;
+  const categoryError = submitted && needsCategory && !categoryId ? 'Velg en hovedkategori.' : undefined;
 
-  const canSave = amountOre !== null && amountOre > 0 && (!needsCategory || Boolean(categoryId));
+  const canSave =
+    !!targetPeriod && amountOre !== null && amountOre > 0 && (!needsCategory || Boolean(categoryId));
 
   const handleSave = () => {
     setSubmitted(true);
@@ -128,14 +145,22 @@ export function TransactionSheet({
     const payload = {
       kind,
       amountOre,
-      categoryId: needsCategory ? categoryId : categoryId ?? null,
+      categoryId: needsCategory ? categoryId : (categoryId ?? null),
       subcategoryName: subcategory.trim() || null,
       date,
-      note: note.trim() || undefined,
+      note: note.trim(),
     };
 
     if (editing) {
-      dispatch({ type: 'updateTransaction', id: editing.id, patch: payload });
+      dispatch({
+        type: 'updateTransaction',
+        id: editing.id,
+        patch: {
+          ...payload,
+          ...(editing.sharedDescription !== undefined ? { sharedDescription: sharedDescription.trim() } : {}),
+          ...(editing.sharedSubcategory !== undefined ? { sharedSubcategory: sharedSubcategory.trim() } : {}),
+        },
+      });
       toast.success('Endringene er lagret.');
     } else {
       dispatch({ type: 'addTransaction', input: payload });
@@ -164,6 +189,8 @@ export function TransactionSheet({
               subcategoryName: removed.subcategoryName,
               date: removed.date,
               note: removed.note,
+              sharedDescription: removed.sharedDescription,
+              sharedSubcategory: removed.sharedSubcategory,
             },
           }),
       },
@@ -193,7 +220,7 @@ export function TransactionSheet({
         title={editing ? 'Rediger registrering' : 'Ny registrering'}
         description={
           targetPeriod
-            ? `Føres på perioden ${formatRange(targetPeriod.startDate, targetPeriod.endDate)}`
+            ? `Føres på periode ${targetPeriod.index} · ${targetPeriod.startDate.split('-').reverse().join('.')}`
             : 'Datoen ligger utenfor lønnsperiodene dine'
         }
         footer={
@@ -284,10 +311,17 @@ export function TransactionSheet({
             <Field label="Type" className="">
               <Segmented
                 options={KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label, icon: o.icon }))}
-                value={kind === 'adjustment' ? 'expense' : kind}
+                value={kind}
                 onChange={(value) => {
                   setKind(value);
                   setKindTouched(true);
+                  if (value === 'income') {
+                    setCategoryId(categories.find((c) => c.id === 'group_inntekt')?.id ?? null);
+                    setSubcategory('');
+                  } else if (value !== 'adjustment' && selectedCategory?.kind !== value) {
+                    setCategoryId(null);
+                    setSubcategory('');
+                  }
                 }}
                 size="sm"
                 label="Type registrering"
@@ -304,18 +338,22 @@ export function TransactionSheet({
           )}
 
           {/* Hovedkategori */}
-          <Field
-            label={needsCategory ? 'Hovedkategori' : 'Hovedkategori (valgfritt)'}
-            error={categoryError}
-          >
+          <Field label={needsCategory ? 'Hovedkategori' : 'Hovedkategori (valgfritt)'} error={categoryError}>
             <CategoryPicker
-              categories={categories}
+              categories={categories.filter(
+                (c) =>
+                  !kindTouched ||
+                  !needsCategory ||
+                  c.id === categoryId ||
+                  (c.kind === kind && c.id !== 'group_inntekt'),
+              )}
               value={categoryId}
               onChange={(id) => {
+                if (categoryId !== id) setSubcategory('');
                 setCategoryId(id);
-                if (id && !kindTouched && kind !== 'income') {
+                if (id && kind !== 'adjustment' && (kind !== 'income' || !kindTouched)) {
                   const category = categories.find((c) => c.id === id);
-                  if (category) setKind(category.kind);
+                  if (category) setKind(category.id === 'group_inntekt' ? 'income' : category.kind);
                 }
               }}
               allowNone={!needsCategory}
@@ -354,20 +392,43 @@ export function TransactionSheet({
             <div className="flex gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-ink">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
               <p>
-                Datoen hører til en avsluttet periode ({formatRange(targetPeriod.startDate, targetPeriod.endDate)}).
-                Registreringen blir lagt til der og endrer historikken for den perioden.
+                Datoen hører til en avsluttet periode (
+                {formatRange(targetPeriod.startDate, targetPeriod.endDate)}). Registreringen blir lagt til der
+                og endrer historikken for den perioden.
               </p>
             </div>
           )}
           {!targetPeriod && data.periods.length > 0 && (
             <div className="flex gap-2.5 rounded-xl border border-line bg-surface2 p-3 text-xs text-muted">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-              <p>Datoen ligger utenfor periodene dine. Registreringen knyttes til nærmeste periode.</p>
+              <p>Datoen ligger utenfor periodene dine. Velg en dato innenfor en periode.</p>
             </div>
           )}
 
           {/* Notat */}
-          <Field label="Notat (valgfritt)" htmlFor={`${ids}-note`}>
+          {editing?.sharedSubcategory !== undefined && (
+            <Field label="Offentlig underkategori" htmlFor={`${ids}-public-sub`}>
+              <input
+                id={`${ids}-public-sub`}
+                className="w-full rounded-xl bg-surface2 p-3"
+                maxLength={70}
+                value={sharedSubcategory}
+                onChange={(e) => setSharedSubcategory(e.target.value)}
+              />
+            </Field>
+          )}
+          {editing?.sharedDescription !== undefined && (
+            <Field label="Offentlig beskrivelse" htmlFor={`${ids}-shared`}>
+              <input
+                id={`${ids}-shared`}
+                className="w-full rounded-xl bg-surface2 p-3"
+                maxLength={200}
+                value={sharedDescription}
+                onChange={(e) => setSharedDescription(e.target.value)}
+              />
+            </Field>
+          )}
+          <Field label="Privat beskrivelse (valgfritt)" htmlFor={`${ids}-note`}>
             <textarea
               id={`${ids}-note`}
               value={note}
