@@ -9,11 +9,14 @@
     <title>Budsjette – personlig økonomi</title>
     <meta name="description" content="Hold oversikt over økonomien fra lønning til lønning. Budsjett, utgifter og analyse – rett i lomma." />
 
-    <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F5F7F6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E1413" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
 
     <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
@@ -28,12 +31,7 @@
       // Sett tema før første maling for å unngå blink ved innlasting.
       (function () {
         try {
-          var raw = localStorage.getItem('budsjette.v1');
-          var theme = 'system';
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            if (parsed && parsed.settings && parsed.settings.theme) theme = parsed.settings.theme;
-          }
+          var theme = localStorage.getItem('budsjette.theme') || 'light';
           var prefersDark =
             typeof window.matchMedia === 'function' &&
             window.matchMedia('(prefers-color-scheme: dark)').matches;

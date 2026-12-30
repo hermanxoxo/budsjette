@@ -6,6 +6,7 @@ export const isOpen =
   import.meta.env.VITE_PUBLIC_BUDGET === 'true' &&
   !!import.meta.env.VITE_SUPABASE_URL &&
   !!import.meta.env.VITE_SUPABASE_ANON_KEY;
+const THEME_KEY = 'budsjette.theme';
 export function publicFields({
   categories,
   subcategories,
@@ -54,7 +55,7 @@ export class OpenStorage implements StorageAdapter {
   private base = '';
   private queue = Promise.resolve();
   private saving = 0;
-  private theme: ThemePreference = 'system';
+  private theme: ThemePreference = 'light';
   constructor(private call: Call = request) {}
   private decode(snapshot: Snapshot) {
     const data = { ...createInitialData(), ...snapshot.budget };
@@ -68,7 +69,10 @@ export class OpenStorage implements StorageAdapter {
     return data;
   }
   async load() {
-    this.theme = 'light';
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'light' || saved === 'dark' || saved === 'system') this.theme = saved;
+    }
     return this.accept(await this.call());
   }
   async poll(current: () => AppData) {
@@ -79,7 +83,11 @@ export class OpenStorage implements StorageAdapter {
   }
   save(data: AppData) {
     this.theme = data.settings.theme;
-    this.theme = 'light';
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(THEME_KEY, this.theme);
+    } catch {
+      // Utseende er en lokal preferanse og skal ikke hindre synkronisering av budsjettet.
+    }
     const fields = publicFields(data);
     const serialized = stableStringify(fields);
     this.saving++;

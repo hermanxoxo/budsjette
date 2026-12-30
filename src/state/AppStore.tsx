@@ -193,7 +193,7 @@ export function AppStoreProvider({
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
-    if (meta) meta.content = resolvedTheme === 'dark' ? '#0b0f14' : '#f6f7f9';
+    if (meta) meta.content = resolvedTheme === 'dark' ? '#0E1413' : '#F5F7F6';
   }, [resolvedTheme]);
 
   /* ---------- Automatisk bokføring av faste utgifter ---------- */

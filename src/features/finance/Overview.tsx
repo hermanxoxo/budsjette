@@ -90,19 +90,23 @@ export function Overview({
     ? 31 - daysRemaining
     : Math.min(31, Math.max(0, diffDays(p.startDate, p.endDate) + 1));
   const fixedCategoryIds = new Set(data.recurring.map((rule) => rule.categoryId));
+  for (const row of rows) if (row.recurringId && row.categoryId) fixedCategoryIds.add(row.categoryId);
   const categoryRows = coreCategories(data).map((category) => {
     const values = categoryBudget(p, rows, category, referenceDate);
-    const fixed = category.kind !== 'expense' || fixedCategoryIds.has(category.id) ||
-      rows.some((row) => row.categoryId === category.id && !!row.recurringId);
+    const fixed = category.coreKey === 'bolig' || category.kind !== 'expense' || fixedCategoryIds.has(category.id);
     const expectedToDate = values.budgetOre * Math.max(1, daysElapsed) / 31;
     const pace = expectedToDate > 0 ? values.actualOre / expectedToDate : values.actualOre > 0 ? Infinity : 0;
-    const tone = values.actualOre > values.budgetOre
-      ? 'bad'
-      : fixed
-        ? values.percent >= 85 ? 'warn' : 'good'
-        : pace >= 1.5 ? 'bad' : pace >= 1.2 ? 'warn' : 'good';
-    return { category, values, tone };
+    const tone = values.actualOre > values.budgetOre ? 'bad' : !fixed && pace >= 1.5 ? 'bad' : !fixed && pace >= 1.2 ? 'warn' : 'good';
+    const status = values.actualOre > values.budgetOre
+      ? 'Over budsjett'
+      : fixed ? 'Innenfor plan' : pace >= 1.2 ? 'Over forventet' : 'I rute';
+    const expectedPercent = Math.min(100, Math.max(0, (daysElapsed / 31) * 100));
+    return { category, values, tone, fixed, status, expectedPercent, pace };
   });
+  const running = categoryRows.filter(({ category, fixed }) => category.kind === 'expense' && !fixed);
+  const runningRemainingOre = running.reduce((sum, { values }) => sum + values.remainingOre, 0);
+  const runningDailyOre = daysRemaining > 0 ? Math.round(runningRemainingOre / daysRemaining) : runningRemainingOre;
+  const periodPercent = Math.min(100, Math.max(0, (daysElapsed / 31) * 100));
   const items: [string, string, LucideIcon][] = [
     ['Nettolønn', kr(t.salaryOre), Banknote],
     ['Ekstrainntekter', kr(t.extraIncomeOre), ArrowDownLeft],
@@ -115,12 +119,14 @@ export function Overview({
     <>
       <section className="overview-lead">
         <div className="overview-period">
-          <strong>{p.status === 'active' ? 'Aktiv periode · ' : ''}{periodText(p)}</strong>
-          <span>{daysElapsed} dager g&#229;tt ? {daysRemaining} dager igjen av 31</span>
+          <strong>{p.status === 'active' ? 'Aktiv periode ' + '\u00b7' + ' ' : ''}{periodText(p)}</strong>
+          <span>{daysElapsed} dager g&#229;tt &#183; {daysRemaining} dager igjen av 31</span>
+          <div className="overview-period-progress" role="img" aria-label={'Perioden er ' + Math.round(periodPercent) + ' prosent gjennomført'}><i style={{ width: periodPercent + '%' }} /></div>
         </div>
         <div className="overview-available">
           <small>Igjen &#229; bruke</small>
           <strong>{kr(t.availableOre)}</strong>
+          <span>L&#248;pende forbruk per dag: {p.status === 'active' ? kr(runningDailyOre) : '-'}</span>
         </div>
       </section>
       <section className="overview-budget">
@@ -129,13 +135,13 @@ export function Overview({
           <button className="link" onClick={() => open(1)}>Juster budsjett</button>
         </div>
         <div className="overview-budget-grid">
-          {categoryRows.map(({ category, values, tone }) => {
+          {categoryRows.map(({ category, values, tone, fixed, status, expectedPercent }) => {
             const Icon = iconFor(category.icon);
             const percent = values.budgetOre > 0 ? values.percent : values.actualOre > 0 ? 100 : 0;
             return (
               <article className={'overview-budget-card ' + tone} key={category.id}>
                 <div className="overview-budget-top">
-                  <span className="overview-category-name"><Icon />{category.name}</span>
+                  <span className="overview-category-name"><span className="overview-category-icon"><Icon /></span>{category.name}</span>
                   <strong className="overview-remaining">{kr(values.remainingOre)} igjen</strong>
                 </div>
                 <div className="overview-budget-numbers">
@@ -143,10 +149,14 @@ export function Overview({
                   <span>Brukt <b>{kr(values.actualOre)}</b></span>
                   <span>{Math.round(percent)} % brukt</span>
                 </div>
-                <div className={'rail ' + tone} aria-label={category.name + ': ' + Math.round(percent) + ' prosent brukt'}>
+                <div className={'overview-card-rail rail ' + tone} aria-label={category.name + ': ' + Math.round(percent) + ' prosent brukt'}>
                   <i style={{ width: Math.min(100, Math.max(0, percent)) + '%' }} />
+                  {!fixed && values.budgetOre > 0 && <span className="overview-expected-marker" style={{ left: expectedPercent + '%' }} role="img" aria-label="Forventet forbruk" />}
                 </div>
-                <small>{p.status === 'active' ? kr(values.dailyAllowanceOre) : '–'} disponibelt per dag</small>
+                <div className="overview-budget-footer">
+                  <span className={'overview-status ' + tone}><i />{status}</span>
+                  {!fixed && <strong className="overview-daily">{p.status === 'active' ? kr(values.dailyAllowanceOre) : '-'} <small>per dag</small></strong>}
+                </div>
               </article>
             );
           })}

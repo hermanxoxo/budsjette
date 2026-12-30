@@ -24,6 +24,8 @@ it('åpner direkte uten å laste inn private data eller lagre ved oppstart', asy
   await a.save(data);
   await a.save({ ...data, settings: { ...data.settings, theme: 'dark' } });
   expect(call).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem('budsjette.theme')).toBe('dark');
+  expect((await new OpenStorage(call).load()).settings.theme).toBe('dark');
   expect(localStorage.getItem('budsjette.v1')).toBe('private');
   await expect(a.clear()).rejects.toThrow();
 });
