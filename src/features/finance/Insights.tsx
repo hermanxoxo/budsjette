@@ -17,6 +17,7 @@ import { formatDayFull } from '@/lib/date';
 import { sortPeriods } from '@/lib/periods';
 import { Filters } from './Ledger';
 import { EntryRows } from './Overview';
+import { coreCategories } from './model';
 import { stats, sub, displayName } from './model';
 
 const colors = ['#168777', '#7770d8', '#da873d', '#4096ca'];
@@ -60,7 +61,7 @@ export default function Insights({
   };
   if (!guest)
     for (const a of p.allocations) {
-      const category = data.categories.find((k) => k.id === a.categoryId);
+      const category = coreCategories(data).find((k) => k.id === a.categoryId);
       if (!category || category.kind !== 'expense' || (cat && cat !== category.id)) continue;
       if (!cat && !child) group(category.name).Plan += a.amountOre;
       else

@@ -68,7 +68,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   payday: 20,
   useFixedPayday: true,
   defaultNetSalaryOre: 0,
-  theme: 'system',
+  theme: 'light',
   paydayReminderDays: 3,
   demoMode: false,
 };

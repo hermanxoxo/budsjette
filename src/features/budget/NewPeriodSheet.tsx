@@ -10,6 +10,7 @@ import { Sheet } from '@/ui/Sheet';
 import { AmountField, DateInput } from '@/ui/inputs';
 import { Button, Field, Switch, cx } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
+import { coreCategories } from '@/features/finance/model';
 
 /**
  * Starter en ny lønnsperiode.
@@ -42,7 +43,7 @@ export function NewPeriodSheet({ open, onClose }: { open: boolean; onClose: () =
     setAllocations(
       active
         ? active.allocations.map((a) => ({ ...a }))
-        : data.categories.filter((c) => !c.archived).map((c) => ({ categoryId: c.id, amountOre: 0 })),
+        : coreCategories(data).filter((c) => !c.archived).map((c) => ({ categoryId: c.id, amountOre: 0 })),
     );
     setCarryBudget(true);
   }, [open, active, data.settings.payday, data.settings.defaultNetSalaryOre, data.categories]);
@@ -60,9 +61,7 @@ export function NewPeriodSheet({ open, onClose }: { open: boolean; onClose: () =
   const budgetedOre = allocations.reduce((sum, a) => sum + a.amountOre, 0);
   const unallocatedOre = salaryOre - budgetedOre;
 
-  const categories = data.categories
-    .filter((c) => !c.archived)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const categories = coreCategories(data).filter((c) => !c.archived);
 
   const handleStart = () => {
     dispatch({

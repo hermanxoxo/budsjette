@@ -1,3 +1,4 @@
+import { OpenStorage } from '@/lib/sync/open';
 import {
   createContext,
   useCallback,
@@ -101,23 +102,53 @@ export function AppStoreProvider({
         const stored = await pendingLoad.current;
         if (cancelled) return;
         if (stored) dispatch({ type: 'hydrate', data: stored });
+        hasLoaded.current = true;
         setStatus('ready');
       } catch (err) {
         if (cancelled) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Noe gikk galt under lesing av lagrede data.',
-        );
+        setError(err instanceof Error ? err.message : 'Noe gikk galt under lesing av lagrede data.');
         setStatus('error');
-      } finally {
-        if (!cancelled) hasLoaded.current = true;
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [adapter, initialData]);
+
+  useEffect(() => {
+    if (status !== 'ready' || !(adapter instanceof OpenStorage)) return;
+    let active = true,
+      busy = false;
+    async function update() {
+      if (!active || busy || document.hidden || !(adapter instanceof OpenStorage)) return;
+      busy = true;
+      try {
+        if (saveError) await adapter.save(latest.current);
+        const incoming = await adapter.poll(() => latest.current);
+        if (!active) return;
+        if (incoming) dispatch({ type: 'hydrate', data: incoming });
+        setSaveError(null);
+      } catch (error) {
+        if (active)
+          setSaveError(
+            error instanceof StorageWriteError
+              ? error.message
+              : 'Ingen kontakt med fellesbudsjettet. Prøver igjen automatisk.',
+          );
+      } finally {
+        busy = false;
+      }
+    }
+    const timer = window.setInterval(update, 10000);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('online', update);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('online', update);
+    };
+  }, [status, adapter, saveError]);
 
   /* ---------- Lagring (debounced) ---------- */
   useEffect(() => {
@@ -128,9 +159,7 @@ export function AppStoreProvider({
         .save(latest.current)
         .then(() => setSaveError(null))
         .catch((err) => {
-          setSaveError(
-            err instanceof StorageWriteError ? err.message : 'Klarte ikke lagre endringene.',
-          );
+          setSaveError(err instanceof StorageWriteError ? err.message : 'Klarte ikke lagre endringene.');
         });
     }, SAVE_DEBOUNCE_MS);
     return () => {

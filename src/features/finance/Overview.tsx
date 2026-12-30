@@ -1,20 +1,19 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Banknote,
-  ChartNoAxesCombined,
   Gauge,
   Landmark,
   PiggyBank,
-  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import type { AppData, BudgetPeriod, Transaction } from '@/types';
 import { formatOre as kr } from '@/lib/money';
-import { formatDayFull } from '@/lib/date';
+import { coreCategories, displayName, description, kinds, sub, stats, periodText, categoryBudget, budgetDaysRemaining } from './model';
+import { formatDayFull, diffDays, today } from '@/lib/date';
 import { signedAmount } from '@/lib/calc';
 import { iconFor } from '@/lib/icons';
-import { displayName, description, kinds, sub, stats } from './model';
 
 export function EntryRows({
   data,
@@ -73,118 +72,101 @@ export function Overview({
   rows,
   open,
   edit,
-  guest,
 }: {
   data: AppData;
   p: BudgetPeriod;
   rows: Transaction[];
   open: (i: number) => void;
   edit: (t: Transaction) => void;
-  guest: boolean;
 }) {
+  const [referenceDate, setReferenceDate] = useState(today());
+  useEffect(() => {
+    const timer = window.setInterval(() => setReferenceDate(today()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const t = stats(p, rows);
+  const daysRemaining = p.status === 'active' ? budgetDaysRemaining(p, referenceDate) : 0;
+  const daysElapsed = p.status === 'active'
+    ? 31 - daysRemaining
+    : Math.min(31, Math.max(0, diffDays(p.startDate, p.endDate) + 1));
+  const fixedCategoryIds = new Set(data.recurring.map((rule) => rule.categoryId));
+  const categoryRows = coreCategories(data).map((category) => {
+    const values = categoryBudget(p, rows, category, referenceDate);
+    const fixed = category.kind !== 'expense' || fixedCategoryIds.has(category.id) ||
+      rows.some((row) => row.categoryId === category.id && !!row.recurringId);
+    const expectedToDate = values.budgetOre * Math.max(1, daysElapsed) / 31;
+    const pace = expectedToDate > 0 ? values.actualOre / expectedToDate : values.actualOre > 0 ? Infinity : 0;
+    const tone = values.actualOre > values.budgetOre
+      ? 'bad'
+      : fixed
+        ? values.percent >= 85 ? 'warn' : 'good'
+        : pace >= 1.5 ? 'bad' : pace >= 1.2 ? 'warn' : 'good';
+    return { category, values, tone };
+  });
   const items: [string, string, LucideIcon][] = [
     ['Nettolønn', kr(t.salaryOre), Banknote],
     ['Ekstrainntekter', kr(t.extraIncomeOre), ArrowDownLeft],
     ['Totalt forbruk', kr(t.expenseOre), ArrowUpRight],
     ['Sparing', kr(t.savingOre), PiggyBank],
     ['Gjeldsbetaling', kr(t.debtOre), Landmark],
-    ['Budsjettavvik', guest ? 'Privat' : kr(t.deviation, { signed: true }), Gauge],
+    ['Budsjettavvik', kr(t.deviation, { signed: true }), Gauge],
   ];
-  const parts = [
-    ['Forbruk', t.expenseOre, '#48c6aa'],
-    ['Sparing', t.savingOre, '#8795ff'],
-    ['Gjeld', t.debtOre, '#f4b66b'],
-  ] as const;
-  const top = data.categories
-    .map((c) => ({
-      c,
-      value: rows
-        .filter((r) => r.categoryId === c.id && r.kind === 'expense')
-        .reduce((s, r) => s + r.amountOre, 0),
-    }))
-    .filter((x) => x.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 5);
   return (
     <>
-      <section className="hero">
-        <div>
-          <span className="caps">
-            <Wallet /> Igjen å bruke
-          </span>
-          <strong>{kr(t.availableOre)}</strong>
-          <p>Av {kr(t.totalIncomeOre)} i inntekt inkl. justeringer</p>
+      <section className="overview-lead">
+        <div className="overview-period">
+          <strong>{p.status === 'active' ? 'Aktiv periode · ' : ''}{periodText(p)}</strong>
+          <span>{daysElapsed} dager g&#229;tt ? {daysRemaining} dager igjen av 31</span>
         </div>
-        <div className="heroSide">
-          <span>
-            <ChartNoAxesCombined /> Spareandel{' '}
-            <b>{t.share.toLocaleString('nb-NO', { maximumFractionDigits: 1 })} %</b>
-          </span>
-          <div className="rail">
-            {parts.map(([name, n, col]) => (
-              <i
-                key={name}
-                style={{
-                  background: col,
-                  width: (100 * n) / Math.max(t.totalIncomeOre, t.totalOutOre, 1) + '%',
-                }}
-              />
-            ))}
-          </div>
-          <div className="keys">
-            {parts.map(([name, , col]) => (
-              <span key={name}>
-                <i style={{ background: col }} />
-                {name}
-              </span>
-            ))}
-          </div>
+        <div className="overview-available">
+          <small>Igjen &#229; bruke</small>
+          <strong>{kr(t.availableOre)}</strong>
         </div>
       </section>
-      <div className="metrics">
+      <section className="overview-budget">
+        <div className="row overview-section-head">
+          <h2>Mitt budsjett</h2>
+          <button className="link" onClick={() => open(1)}>Juster budsjett</button>
+        </div>
+        <div className="overview-budget-grid">
+          {categoryRows.map(({ category, values, tone }) => {
+            const Icon = iconFor(category.icon);
+            const percent = values.budgetOre > 0 ? values.percent : values.actualOre > 0 ? 100 : 0;
+            return (
+              <article className={'overview-budget-card ' + tone} key={category.id}>
+                <div className="overview-budget-top">
+                  <span className="overview-category-name"><Icon />{category.name}</span>
+                  <strong className="overview-remaining">{kr(values.remainingOre)} igjen</strong>
+                </div>
+                <div className="overview-budget-numbers">
+                  <span>Budsjett <b>{kr(values.budgetOre)}</b></span>
+                  <span>Brukt <b>{kr(values.actualOre)}</b></span>
+                  <span>{Math.round(percent)} % brukt</span>
+                </div>
+                <div className={'rail ' + tone} aria-label={category.name + ': ' + Math.round(percent) + ' prosent brukt'}>
+                  <i style={{ width: Math.min(100, Math.max(0, percent)) + '%' }} />
+                </div>
+                <small>{p.status === 'active' ? kr(values.dailyAllowanceOre) : '–'} disponibelt per dag</small>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+      <section className="card overview-latest">
+        <div className="row overview-section-head">
+          <h2>Siste f&#248;ringer</h2>
+          <button className="link" onClick={() => open(2)}>Vis alle</button>
+        </div>
+        <EntryRows data={data} rows={rows.slice(0, 5)} edit={edit} />
+      </section>
+      <section className="metrics overview-metrics">
         {items.map(([label, value, Icon]) => (
           <div className="card" key={label}>
-            <span>
-              <Icon />
-              {label}
-            </span>
+            <span><Icon />{label}</span>
             <b>{value}</b>
           </div>
         ))}
-      </div>
-      <div className="pair">
-        <section className="card">
-          <div className="row">
-            <h2>Siste føringer</h2>
-            <button className="link" onClick={() => open(2)}>
-              Vis alle
-            </button>
-          </div>
-          <EntryRows data={data} rows={rows.slice(0, 5)} edit={edit} />
-        </section>
-        <section className="card">
-          <div className="row">
-            <h2>Hvor går pengene?</h2>
-            <button className="link" onClick={() => open(3)}>
-              Se innsikt
-            </button>
-          </div>
-          <p>Fordeling av ordinært forbruk</p>
-          {!top.length && <p className="empty">Ingen utgifter ennå.</p>}
-          {top.map(({ c, value }) => (
-            <div key={c.id} className="rank">
-              <div className="row">
-                <span>{c.name}</span>
-                <b>{kr(value)}</b>
-              </div>
-              <div className="rail">
-                <i style={{ width: (100 * value) / t.expenseOre + '%' }} />
-              </div>
-            </div>
-          ))}
-        </section>
-      </div>
+      </section>
     </>
   );
 }

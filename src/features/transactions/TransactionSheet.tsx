@@ -1,23 +1,21 @@
+import { OpenStorage } from '@/lib/sync/open';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { AlertTriangle, Banknote, CreditCard, PiggyBank, Receipt, Star, Trash2 } from 'lucide-react';
+import { AlertTriangle, Banknote, Receipt, Star, Trash2 } from 'lucide-react';
 import type { ISODate, Ore, Transaction, TransactionKind } from '@/types';
 import { addDays, formatDay, formatRange, today } from '@/lib/date';
 import { formatOre } from '@/lib/money';
 import { findPeriodForDate } from '@/lib/periods';
-import { topSubcategories, suggestAmount } from '@/lib/suggestions';
+import { suggestAmount } from '@/lib/suggestions';
 import { useAppStore } from '@/state/AppStore';
 import { Sheet, ConfirmDialog } from '@/ui/Sheet';
 import { AmountInput, DateInput, QuickDates } from '@/ui/inputs';
 import { Badge, Button, Field, Segmented, cx } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
 import { CategoryPicker } from './CategoryPicker';
-import { SubcategoryChips, SubcategoryInput } from './SubcategoryInput';
+import { coreCategories } from '@/features/finance/model';
 
 const KIND_OPTIONS: { value: TransactionKind; label: string; icon: typeof Receipt }[] = [
   { value: 'expense', label: 'Utgift', icon: Receipt },
-  { value: 'saving', label: 'Sparing', icon: PiggyBank },
-  { value: 'debt', label: 'Gjeld', icon: CreditCard },
-  { value: 'adjustment', label: 'Refusjon', icon: Receipt },
   { value: 'income', label: 'Inntekt', icon: Banknote },
 ];
 
@@ -41,16 +39,14 @@ export function TransactionSheet({
   defaultCategoryId,
   defaultDate,
 }: TransactionSheetProps) {
-  const { data, dispatch } = useAppStore();
+  const { data, dispatch, adapter } = useAppStore();
   const toast = useToast();
   const ids = useId();
 
-  const categories = useMemo(
-    () =>
-      data.categories
-        .filter((c) => !c.archived || editing?.categoryId === c.id)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [data.categories],
+  const categories = useMemo(() => coreCategories(data), [data.categories]);
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => !c.archived || editing?.categoryId === c.id),
+    [categories, editing?.categoryId],
   );
 
   const [amountOre, setAmountOre] = useState<Ore | null>(null);
@@ -61,8 +57,6 @@ export function TransactionSheet({
   const [sharedDescription, setSharedDescription] = useState('');
   const [sharedSubcategory, setSharedSubcategory] = useState('');
   const [kind, setKind] = useState<TransactionKind>(defaultKind);
-  const [kindTouched, setKindTouched] = useState(false);
-  const [showKindPicker, setShowKindPicker] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -70,7 +64,6 @@ export function TransactionSheet({
   useEffect(() => {
     if (!open) return;
     setSubmitted(false);
-    setKindTouched(!!editing || !!duplicate || defaultKind === 'income');
     if (editing) {
       setAmountOre(editing.amountOre);
       setCategoryId(editing.categoryId);
@@ -80,14 +73,13 @@ export function TransactionSheet({
       setNote(editing.note ?? '');
       setSharedDescription(editing.sharedDescription ?? '');
       setKind(editing.kind);
-      setShowKindPicker(true);
     } else {
       setAmountOre(duplicate?.amountOre ?? null);
       // Forhåndsvelg sist brukte kategori, men lås ingenting.
       setCategoryId(
         duplicate?.categoryId ??
           defaultCategoryId ??
-          (categories.some((c) => c.id === data.settings.lastUsed?.categoryId && c.id !== 'group_inntekt')
+            (expenseCategories.some((c) => c.id === data.settings.lastUsed?.categoryId)
             ? data.settings.lastUsed?.categoryId
             : null) ??
           null,
@@ -96,23 +88,17 @@ export function TransactionSheet({
       setDate(defaultDate ?? today());
       setNote(duplicate?.note ?? duplicate?.sharedDescription ?? '');
       setKind(defaultKind);
-      setShowKindPicker(defaultKind === 'income');
     }
-  }, [open, editing, duplicate, defaultCategoryId, defaultDate, defaultKind, data.settings.lastUsed]);
+  }, [open, editing, duplicate, defaultCategoryId, defaultDate, defaultKind, data.settings.lastUsed, expenseCategories]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
 
   /* Transaksjonstypen følger kategorien til brukeren eventuelt overstyrer den. */
   useEffect(() => {
-    if (kindTouched || kind === 'income' || kind === 'adjustment') return;
+    if (kind === 'income') return;
     if (!selectedCategory) return;
-    setKind(selectedCategory.id === 'group_inntekt' ? 'income' : selectedCategory.kind);
-  }, [selectedCategory, kindTouched, kind]);
-
-  const quickNames = useMemo(() => {
-    if (!categoryId) return [];
-    return topSubcategories(data.subcategories, categoryId, 6).map((s) => s.name);
-  }, [data.subcategories, categoryId]);
+    setKind(selectedCategory.kind);
+  }, [selectedCategory, kind]);
 
   const suggestedAmountOre = useMemo(
     () => (editing ? null : suggestAmount(data.transactions, categoryId, subcategory)),
@@ -244,6 +230,28 @@ export function TransactionSheet({
         }
       >
         <div className="space-y-5">
+          <Field label="Type">
+            <Segmented
+              options={KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label, icon: o.icon }))}
+              value={kind === 'income' ? 'income' : 'expense'}
+              onChange={(value) => {
+                if (value === 'income') {
+                  setKind('income');
+                  setCategoryId(null);
+                  setSubcategory('');
+                } else {
+                  setKind('expense');
+                  if (!expenseCategories.some((c) => c.id === categoryId)) {
+                    setCategoryId(null);
+                    setSubcategory('');
+                  }
+                }
+              }}
+              size="sm"
+              label="Type registrering"
+            />
+          </Field>
+
           {/* Beløp */}
           <div>
             <div
@@ -291,7 +299,6 @@ export function TransactionSheet({
                       setCategoryId(fav.categoryId);
                       setSubcategory(fav.subcategoryName ?? '');
                       setKind(fav.kind);
-                      setKindTouched(true);
                     }}
                     className="chip shrink-0"
                   >
@@ -307,70 +314,29 @@ export function TransactionSheet({
           )}
 
           {/* Type */}
-          {showKindPicker ? (
-            <Field label="Type" className="">
-              <Segmented
-                options={KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label, icon: o.icon }))}
-                value={kind}
-                onChange={(value) => {
-                  setKind(value);
-                  setKindTouched(true);
-                  if (value === 'income') {
-                    setCategoryId(categories.find((c) => c.id === 'group_inntekt')?.id ?? null);
-                    setSubcategory('');
-                  } else if (value !== 'adjustment' && selectedCategory?.kind !== value) {
-                    setCategoryId(null);
-                    setSubcategory('');
-                  }
-                }}
-                size="sm"
-                label="Type registrering"
-              />
-            </Field>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowKindPicker(true)}
-              className="text-xs text-muted underline-offset-2 hover:underline"
-            >
-              Registrer som inntekt eller annen type
-            </button>
-          )}
-
           {/* Hovedkategori */}
-          <Field label={needsCategory ? 'Hovedkategori' : 'Hovedkategori (valgfritt)'} error={categoryError}>
+          {needsCategory && <Field label="Hovedkategori" error={categoryError}>
             <CategoryPicker
-              categories={categories.filter(
-                (c) =>
-                  !kindTouched ||
-                  !needsCategory ||
-                  c.id === categoryId ||
-                  (c.kind === kind && c.id !== 'group_inntekt'),
-              )}
+              categories={expenseCategories}
               value={categoryId}
               onChange={(id) => {
                 if (categoryId !== id) setSubcategory('');
                 setCategoryId(id);
-                if (id && kind !== 'adjustment' && (kind !== 'income' || !kindTouched)) {
+                if (id) {
                   const category = categories.find((c) => c.id === id);
-                  if (category) setKind(category.id === 'group_inntekt' ? 'income' : category.kind);
+                  if (category) setKind(category.kind);
                 }
               }}
-              allowNone={!needsCategory}
             />
-          </Field>
+          </Field>}
 
           {/* Underkategori */}
-          <Field label="Underkategori (valgfritt)" htmlFor={`${ids}-sub`}>
-            <SubcategoryInput
-              id={`${ids}-sub`}
-              subcategories={data.subcategories}
-              categoryId={categoryId}
-              value={subcategory}
-              onChange={setSubcategory}
-            />
-            <SubcategoryChips names={quickNames} value={subcategory} onSelect={setSubcategory} />
-          </Field>
+      {needsCategory && categoryId && (
+        <Field label="Underkategori (valgfritt)" htmlFor={`${ids}-sub`}>
+          <SubcategorySelect subcategories={data.subcategories} categoryId={categoryId}
+            value={subcategory} onChange={setSubcategory}/>
+        </Field>
+      )}
 
           {/* Dato */}
           <Field label="Dato" htmlFor={`${ids}-date`}>
@@ -418,7 +384,7 @@ export function TransactionSheet({
             </Field>
           )}
           {editing?.sharedDescription !== undefined && (
-            <Field label="Offentlig beskrivelse" htmlFor={`${ids}-shared`}>
+            <Field label="Beskrivelse" htmlFor={`${ids}-shared`}>
               <input
                 id={`${ids}-shared`}
                 className="w-full rounded-xl bg-surface2 p-3"
@@ -428,7 +394,14 @@ export function TransactionSheet({
               />
             </Field>
           )}
-          <Field label="Privat beskrivelse (valgfritt)" htmlFor={`${ids}-note`}>
+          <Field
+            label={
+              adapter instanceof OpenStorage
+                ? 'Beskrivelse (valgfritt)'
+                : 'Beskrivelse (valgfritt)'
+            }
+            htmlFor={`${ids}-note`}
+          >
             <textarea
               id={`${ids}-note`}
               value={note}
@@ -477,6 +450,18 @@ export function TransactionSheet({
       />
     </>
   );
+}
+
+function SubcategorySelect({subcategories,categoryId,value,onChange}:{
+ subcategories:import('@/types').Subcategory[];categoryId:string;value:string;onChange:(value:string)=>void
+}){
+ const options=[...new Map(subcategories.filter(s=>s.categoryId===categoryId&&(!s.archived||s.name.trim().toLocaleLowerCase('nb')===value.trim().toLocaleLowerCase('nb'))).map(s=>[s.name.trim().toLocaleLowerCase('nb'),s.name])).values()];
+ const selected=options.some(name=>name.toLocaleLowerCase('nb')===value.trim().toLocaleLowerCase('nb'))?value:'';
+ return <select aria-label="Underkategori" value={selected} onChange={event=>onChange(event.target.value)}
+   className="input-base h-12 w-full">
+   <option value="">Velg underkategori</option>
+   {options.map(name=><option key={name} value={name}>{name}</option>)}
+ </select>
 }
 
 /** Liten etikett som viser transaksjonstype der det er relevant. */

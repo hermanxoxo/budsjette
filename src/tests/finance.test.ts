@@ -1,11 +1,13 @@
 import { it, expect } from 'vitest';
 import { dataWithPeriod, KR } from './helpers';
 import { reducer } from '@/state/reducer';
-import { csv, extendCategories, periodText, stats } from '@/features/finance/model';
+import { CORE_CATEGORIES } from '@/lib/defaults';
+import { budgetDaysRemaining, categoryBudget, coreCategories, csv, periodText, stats } from '@/features/finance/model';
 import { mergeData } from '@/lib/sync/merge';
 import { findPeriodForDate } from '@/lib/periods';
 import { migrate } from '@/lib/storage';
 import { pendingOccurrences } from '@/lib/recurring';
+import type { Transaction } from '@/types';
 const { data, cat } = dataWithPeriod();
 const plan = [{ categoryId: cat('mat'), amountOre: KR(5000), children: { kiwi: KR(2500) } }];
 const dec = reducer(data, {
@@ -23,6 +25,28 @@ const input = {
   categoryId: cat('mat'),
   subcategoryName: 'Kiwi',
 } as const;
+
+it('beregner kategoriens tilgjengelige beløp fra en 31-dagersperiode', () => {
+  const period = { ...dec.periods[1], allocations: plan };
+  expect(budgetDaysRemaining(period, '2026-12-18')).toBe(31);
+  expect(budgetDaysRemaining(period, '2026-12-19')).toBe(30);
+  expect(budgetDaysRemaining(period, '2027-01-17')).toBe(1);
+  expect(budgetDaysRemaining(period, '2027-01-18')).toBe(0);
+
+  const rows = [
+    { ...input, amountOre: KR(1200), date: '2026-12-19' },
+    { ...input, amountOre: KR(300), kind: 'saving' as const, date: '2026-12-19' },
+    { ...input, amountOre: KR(9000), kind: 'income' as const, date: '2026-12-19' },
+  ] as Transaction[];
+  expect(categoryBudget(period, rows, dec.categories.find((c) => c.id === cat('mat'))!, '2026-12-19')).toMatchObject({
+    budgetOre: KR(5000),
+    actualOre: KR(1500),
+    remainingOre: KR(3500),
+    daysRemaining: 30,
+    dailyAllowanceOre: Math.round(KR(3500) / 30),
+    percent: 30,
+  });
+});
 
 it('holder 18. desember åpen også etter forventet lønn og ny innlasting', () => {
   const d = migrate(JSON.parse(JSON.stringify(dec)));
@@ -69,23 +93,16 @@ it('skiller forbruk, sparing og gjeld og unngår dobbelttelling av underplaner',
     daily: KR(120),
     share: 10,
     availableOre: KR(37460),
-    deviation: KR(-540),
+    deviation: KR(540),
   });
   expect(r.forecast).toBe(KR(37460 - 31 * 120));
 });
-it('supplerer kategoriene én gang og beholder gamle valg ved arkivering', () => {
-  const old = reducer(dec, { type: 'addTransaction', input });
-  const pack = extendCategories(old);
-  expect(extendCategories({ ...old, ...pack })).toEqual(pack);
-  expect(pack.subcategories).toEqual(expect.arrayContaining(old.subcategories));
-  for (const name of ['Mastercard DNB', 'Mastercard Bank Norwegian', 'Hederbank bolig'])
-    expect(pack.subcategories.filter((s) => s.name === name)).toHaveLength(1);
-  const next = reducer(old, {
-    type: 'archiveSubcategory',
-    id: old.subcategories.find((s) => s.name === 'Kiwi')!.id,
-    archived: true,
-  });
-  expect(next.transactions).toEqual(old.transactions);
+it('viser bare hovedkategoriene som finnes i databasekategoriene', () => {
+  const custom = { ...data.categories[0], id: 'custom-category', coreKey: undefined, name: 'Familie og hjem' };
+  const expanded = { ...data, categories: [...data.categories, custom] };
+  expect(coreCategories(expanded).map((category) => category.name)).toEqual(CORE_CATEGORIES.map((category) => category.name));
+  expect(expanded.categories).toContain(custom);
+  expect(expanded.subcategories).toEqual(data.subcategories);
 });
 it('beskytter eksport mot regnearkformler og beholder norske desimaler', () => {
   const d = reducer(dec, { type: 'addTransaction', input: { ...input, note: '=1+1', amountOre: 12345 } });

@@ -9,6 +9,7 @@ import { CategoryDot } from '@/features/transactions/CategoryPicker';
 import { KindBadge } from '@/features/transactions/TransactionSheet';
 import { Badge, Button, EmptyState, cx } from '@/ui/primitives';
 import { Sheet } from '@/ui/Sheet';
+import { coreCategories } from '@/features/finance/model';
 
 type SortKey = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc';
 
@@ -264,9 +265,8 @@ export function History({ onEdit }: { onEdit: (transaction: Transaction) => void
           <div>
             <p className="label-base">Hovedkategori</p>
             <div className="flex flex-wrap gap-1.5">
-              {data.categories
+              {coreCategories(data)
                 .filter((c) => !c.archived)
-                .sort((a, b) => a.sortOrder - b.sortOrder)
                 .map((category) => {
                   const selected = categoryIds.includes(category.id);
                   return (

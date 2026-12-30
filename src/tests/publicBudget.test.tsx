@@ -17,6 +17,7 @@ it('viser redigering av aktiv periode og lar alle velge historikk', async () => 
   const budget: SharedBudget = {
     revision: 1,
     categories: [{ id: 'food', name: 'Mat', kind: 'expense' }],
+    subcategories: [],
     periods: [
       {
         id: 'a',
@@ -74,6 +75,6 @@ it('viser redigering av aktiv periode og lar alle velge historikk', async () => 
   );
   expect(refresh).toHaveBeenCalledOnce();
   await user.selectOptions(screen.getByRole('combobox'), 'a');
-  expect(screen.queryByText('Mat')).toBeNull();
+  expect(screen.getAllByText('Mat').length).toBeGreaterThan(0);
   expect(screen.getByText('Ingen føringer å vise.')).toBeTruthy();
 });

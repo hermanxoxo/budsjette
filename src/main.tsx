@@ -1,3 +1,4 @@
+import { isOpen, OpenStorage } from '@/lib/sync/open';
 import { StrictMode, Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
@@ -41,8 +42,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
         >
           <h1 style={{ fontSize: '1.25rem', margin: 0 }}>Noe gikk galt</h1>
           <p style={{ maxWidth: '26rem', opacity: 0.75, margin: 0, lineHeight: 1.6 }}>
-            Appen støtte på en uventet feil. Dataene dine ligger trygt lagret i nettleseren.
-            Last siden på nytt for å fortsette.
+            Appen støtte på en uventet feil. Dataene dine ligger trygt lagret i nettleseren. Last siden på
+            nytt for å fortsette.
           </p>
           <button
             type="button"
@@ -69,20 +70,32 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 const container = document.getElementById('root');
 if (!container) throw new Error('Fant ikke #root i dokumentet.');
 
+const shared = isOpen ? new OpenStorage() : null;
+if (shared && (new URLSearchParams(location.search).has('code') || location.hash.includes('access_token='))) {
+  history.replaceState(null, '', location.pathname);
+}
 createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
-      <PasswordRecoveryGate>
-        <EmailLoginGate>
-          <AppStoreProvider>
-            <CloudSyncProvider>
-              <ToastProvider>
-                <App />
-              </ToastProvider>
-            </CloudSyncProvider>
-          </AppStoreProvider>
-        </EmailLoginGate>
-      </PasswordRecoveryGate>
+      {shared ? (
+        <AppStoreProvider adapter={shared}>
+          <ToastProvider>
+            <App />
+          </ToastProvider>
+        </AppStoreProvider>
+      ) : (
+        <PasswordRecoveryGate>
+          <EmailLoginGate>
+            <AppStoreProvider>
+              <CloudSyncProvider>
+                <ToastProvider>
+                  <App />
+                </ToastProvider>
+              </CloudSyncProvider>
+            </AppStoreProvider>
+          </EmailLoginGate>
+        </PasswordRecoveryGate>
+      )}
     </ErrorBoundary>
   </StrictMode>,
 );

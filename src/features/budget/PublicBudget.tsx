@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { BudgetPeriod, Transaction } from '@/types';
+import type {Subcategory} from '@/types';
 import { today } from '@/lib/date';
 import { parseAmountToOre } from '@/lib/money';
 import { getClient } from '@/lib/sync/cloud';
 import { Workspace, type Editor } from '@/features/finance/Workspace';
 import { createInitialData } from '@/lib/storage';
 import { CORE_CATEGORIES } from '@/lib/defaults';
-import { extras } from '@/features/finance/model';
 import { useMemo } from 'react';
 import { Button, LoadingState } from '@/ui/primitives';
 
@@ -22,15 +22,8 @@ export interface SharedBudget {
   categories: { id: string; name: string; kind: string; archived?: boolean }[];
   periods: Period[];
   transactions: Entry[];
+  subcategories:Subcategory[];
 }
-
-const labels = {
-  income: 'Inntekt',
-  expense: 'Utgift',
-  saving: 'Sparing',
-  debt: 'Gjeld',
-  adjustment: 'Justering',
-};
 
 export function PublicBudget() {
   const [budget, setBudget] = useState<SharedBudget>();
@@ -94,11 +87,11 @@ export function BudgetSummary({ budget, refresh }: { budget: SharedBudget; refre
     const periods = [...budget.periods].sort((a, b) => a.startDate.localeCompare(b.startDate));
     return {
       ...initial,
-      subcategories: [],
+      subcategories: budget.subcategories,
       categories: budget.categories.map((c, i) => ({
         ...initial.categories[0],
         ...c,
-        coreKey: undefined,
+        coreKey: CORE_CATEGORIES.find((definition) => definition.name.toLocaleLowerCase('nb') === c.name.trim().toLocaleLowerCase('nb'))?.key,
         sortOrder: i,
         kind: c.kind as 'expense' | 'debt' | 'saving',
         icon: CORE_CATEGORIES.find((a) => a.name === c.name)?.icon ?? ('icon' in c ? String(c.icon) : 'tag'),
@@ -267,6 +260,7 @@ function SharedEditor({
               <input
                 className={field}
                 type="date"
+                lang="nb"
                 required
                 min={period.startDate}
                 max={period.status === 'active' ? undefined : period.endDate}
@@ -278,29 +272,29 @@ function SharedEditor({
               Type
               <select
                 className={field}
-                value={kind}
+                value={kind === 'income' ? 'income' : 'expense'}
+                lang="nb"
                 onChange={(e) => {
-                  setKind(e.target.value as Entry['kind']);
+                  setKind(e.target.value === 'income' ? 'income' : 'expense');
                   setCategory('');
                   setChild('');
                 }}
               >
-                {Object.entries(labels).map(([key, name]) => (
-                  <option key={key} value={key}>
-                    {name}
-                  </option>
-                ))}
+                <option value="expense">Utgift</option>
+                <option value="income">Inntekt</option>
               </select>
             </label>
-            <label className="block">
-              Kategori
+            {needsCategory && <label className="block">
+              Hovedkategori
               <select
                 className={field}
                 value={category}
                 required={needsCategory}
                 onChange={(e) => {
+                  const nextCategory = budget.categories.find((c) => c.id === e.target.value);
                   setCategory(e.target.value);
                   setChild('');
+                  if (nextCategory) setKind(nextCategory.kind as Entry['kind']);
                 }}
               >
                 <option value="">{needsCategory ? 'Velg kategori' : 'Ingen kategori'}</option>
@@ -308,7 +302,7 @@ function SharedEditor({
                   .filter(
                     (c) =>
                       (!c.archived || c.id === entry?.categoryId) &&
-                      (!needsCategory || (c.kind === kind && c.id !== 'group_inntekt')),
+                      CORE_CATEGORIES.some((definition) => definition.name.toLocaleLowerCase('nb') === c.name.trim().toLocaleLowerCase('nb')),
                   )
                   .map((c) => (
                     <option key={c.id} value={c.id}>
@@ -316,34 +310,17 @@ function SharedEditor({
                     </option>
                   ))}
               </select>
-            </label>
+            </label>}
             {budget.enhanced && (
               <>
+                {(kind==='expense'||kind==='debt'||kind==='saving')&&category&&<label className="block">
+                  Underkategori<select className={field} value={child} onChange={e=>setChild(e.target.value)}>
+                    <option value="">Velg underkategori</option>
+                    {budget.subcategories.filter(s=>s.categoryId===category&&!s.archived).map(s=><option key={s.id} value={s.name}>{s.name}</option>)}
+                  </select>
+                </label>}
                 <label className="block">
-                  Underkategori
-                  <input
-                    list="suggestions"
-                    className={field}
-                    value={child}
-                    maxLength={70}
-                    onChange={(e) => setChild(e.target.value)}
-                  />
-                </label>
-                <datalist id="suggestions">
-                  {(
-                    extras[
-                      kind === 'income'
-                        ? 'inntekt'
-                        : (CORE_CATEGORIES.find(
-                            (c) => c.name === budget.categories.find((a) => a.id === category)?.name,
-                          )?.key ?? '')
-                    ] ?? []
-                  ).map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </datalist>
-                <label className="block">
-                  Offentlig beskrivelse (valgfritt)
+                  Beskrivelse (valgfritt)
                   <input
                     className={field}
                     maxLength={200}

@@ -3,7 +3,7 @@ import { Download, Search } from 'lucide-react';
 import type { AppData, Transaction, BudgetPeriod } from '@/types';
 import { signedAmount } from '@/lib/calc';
 import { formatOre as kr } from '@/lib/money';
-import { csv, description, displayName, kinds, sub } from './model';
+import { coreCategories, csv, description, displayName, kinds, sub } from './model';
 import { EntryRows } from './Overview';
 
 export function Filters({
@@ -27,7 +27,7 @@ export function Filters({
     <>
       <select aria-label="Kategori" value={cat} onChange={(e) => change(e.target.value, '')}>
         <option value="">Alle kategorier</option>
-        {data.categories.map((c) => (
+        {coreCategories(data).map((c) => (
           <option key={c.id} value={c.id}>
             {c.name}
           </option>

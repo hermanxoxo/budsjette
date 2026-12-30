@@ -1,3 +1,4 @@
+import { OpenStorage } from '@/lib/sync/open';
 import { lazy, Suspense, useState, useEffect } from 'react';
 import {
   LayoutDashboard,
@@ -7,8 +8,6 @@ import {
   Settings2,
   Plus,
   ChevronDown,
-  Moon,
-  Sun,
   WalletCards,
 } from 'lucide-react';
 import type { AppData, Transaction, BudgetPeriod } from '@/types';
@@ -35,7 +34,7 @@ export interface Editor {
   salary?: boolean;
 }
 export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (form: Editor) => void }) {
-  const { resolvedTheme, setTheme, saveError } = useAppStore();
+  const { saveError, adapter } = useAppStore();
   const sync = useCloudSync();
   const guest = !!sharedEdit;
   const [selection, setSelection] = useState('');
@@ -82,17 +81,18 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
     return () => window.removeEventListener('beforeunload', prevent);
   }, [dirty]);
   const current = p ? page : 4;
-  const status = guest
-    ? 'Fellesbudsjett'
-    : sync.email
-      ? sync.status === 'synced'
-        ? 'Synkronisert'
-        : sync.status === 'error'
-          ? 'Synkfeil'
-          : sync.status === 'offline'
-            ? 'Frakoblet'
-            : 'Synkroniserer …'
-      : 'På denne enheten';
+  const status =
+    guest || adapter instanceof OpenStorage
+      ? 'Fellesbudsjett'
+      : sync.email
+        ? sync.status === 'synced'
+          ? 'Synkronisert'
+          : sync.status === 'error'
+            ? 'Synkfeil'
+            : sync.status === 'offline'
+              ? 'Frakoblet'
+              : 'Synkroniserer …'
+        : 'På denne enheten';
   return (
     <div className="finance shell">
       <aside>
@@ -135,13 +135,6 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
             )}
           </div>
           <div className="actions">
-            <button
-              className="theme"
-              aria-label="Bytt tema"
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-            >
-              {resolvedTheme === 'dark' ? <Sun /> : <Moon />}
-            </button>
             {p && (
               <button className="primary add" aria-label="Registrer ny utgift" onClick={() => form()}>
                 <Plus />
@@ -150,9 +143,16 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
             )}
           </div>
         </header>
-        {saveError && <p role="alert">{saveError}</p>}
+        {saveError && (
+          <div className="card">
+            <p role="alert">{saveError}</p>
+            <button className="link" onClick={() => window.location.reload()}>
+              Last inn lagret versjon
+            </button>
+          </div>
+        )}
         {!guest && sync.error && <p role="alert">{sync.error}</p>}
-        {p && page === 0 && <Overview data={data} p={p} rows={rows} edit={edit} open={open} guest={guest} />}
+        {p && page === 0 && <Overview data={data} p={p} rows={rows} edit={edit} open={open} />}
         {p && page === 1 && (
           <Plan
             key={p.id}
@@ -160,8 +160,6 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
             p={p}
             rows={rows}
             dirty={setDirty}
-            guest={guest}
-            login={() => open(4)}
           />
         )}
         {p && page === 2 && (

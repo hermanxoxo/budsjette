@@ -23,6 +23,7 @@ import { AmountField, Slider } from '@/ui/inputs';
 import { Badge, Button, EmptyState, SectionHeading, cx } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
 import { NewPeriodSheet } from './NewPeriodSheet';
+import { coreCategories } from '@/features/finance/model';
 import { RecurringSheet } from './RecurringSheet';
 import { CategorySheet } from './CategorySheet';
 
@@ -77,9 +78,7 @@ function BudgetContent({
   const totals = periodTotals(period, data.transactions);
   const categories = useMemo(
     () =>
-      data.categories
-        .filter((c) => showArchived || !c.archived)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
+      coreCategories(data).filter((c) => showArchived || !c.archived),
     [data.categories, showArchived],
   );
 

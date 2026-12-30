@@ -70,7 +70,6 @@ export type Action =
       salary?: Ore;
     }
   | { type: 'archiveSubcategory'; id: string; archived: boolean }
-  | { type: 'extendCategories'; categories: BudgetCategory[]; subcategories: Subcategory[] }
   | { type: 'startNewPeriod'; input: StartPeriodInput; now?: string }
   | { type: 'updateSettings'; patch: Partial<UserSettings> }
   | { type: 'addCategory'; category: Omit<BudgetCategory, 'id' | 'sortOrder' | 'archived'> }
@@ -280,13 +279,6 @@ export function reducer(state: AppData, action: Action): AppData {
         ),
       });
 
-    case 'extendCategories':
-      return touch({
-        ...state,
-        settings: { ...state.settings, categoryPack: 1 },
-        categories: action.categories,
-        subcategories: action.subcategories,
-      });
     case 'archiveSubcategory':
       return touch({
         ...state,

@@ -12,6 +12,7 @@ import { AmountField, AmountInput, DateInput, Slider } from '@/ui/inputs';
 import { Button, Field, Switch, cx } from '@/ui/primitives';
 import { useCloudSync } from '@/state/CloudSync';
 import { SyncPanel } from '@/features/settings/SyncPanel';
+import { coreCategories } from '@/features/finance/model';
 
 const STEPS = ['Velkommen', 'Lønn', 'Budsjett', 'Start'] as const;
 
@@ -31,7 +32,7 @@ export function Onboarding() {
   const [touchedBudget, setTouchedBudget] = useState(false);
 
   const categories = useMemo(
-    () => data.categories.filter((c) => !c.archived).sort((a, b) => a.sortOrder - b.sortOrder),
+    () => coreCategories(data).filter((c) => !c.archived),
     [data.categories],
   );
 

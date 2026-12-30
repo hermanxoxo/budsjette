@@ -65,6 +65,11 @@ describe('appen fra ende til ende', () => {
     /* Dashboardet vises med aktiv periode */
     expect(await screen.findByRole('heading', { name: 'Min økonomi' })).toBeTruthy();
     expect(screen.getByText('Igjen å bruke')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Mitt budsjett' })).toBeTruthy();
+    for (const name of ['Bolig', 'Mat', 'Transport', 'Kl\u00e6r', 'Sparing', 'Annet', 'Gjeld'])
+      expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Familie og hjem')).toBeNull();
+    expect(screen.queryByText('Hvor g\u00e5r pengene?')).toBeNull();
 
     /* Registrer en utgift */
     await user.click(screen.getByRole('button', { name: 'Registrer ny utgift' }));
@@ -86,6 +91,34 @@ describe('appen fra ende til ende', () => {
       expect(parsed.transactions[0].amountOre).toBe(34900);
       expect(parsed.transactions[0].kind).toBe('expense');
     });
+  }, 25_000);
+
+  it('filtrerer eksisterende underkategorier etter hovedkategori og skiller inntekt fra utgift', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await completeOnboarding(user);
+    await user.click(screen.getByRole('button', { name: 'Registrer ny utgift' }));
+    const dialog = await screen.findByRole('dialog');
+    const categoryGroup = within(dialog).getByRole('radiogroup', { name: 'Hovedkategori' });
+    expect(within(categoryGroup).getAllByRole('radio')).toHaveLength(7);
+    expect(within(dialog).getAllByRole('radio', { name: /^(Utgift|Inntekt)$/ })).toHaveLength(2);
+    expect(within(dialog).queryByRole('combobox', { name: 'Underkategori' })).toBeNull();
+
+    await user.click(within(categoryGroup).getByRole('radio', { name: 'Gjeld' }));
+    const debtSubcategory = within(dialog).getByRole('combobox', { name: 'Underkategori' });
+    expect(within(debtSubcategory).getByRole('option', { name: 'Boligl\u00e5n' })).toBeTruthy();
+    expect(within(debtSubcategory).queryByRole('option', { name: 'Kiwi' })).toBeNull();
+
+    await user.click(within(categoryGroup).getByRole('radio', { name: 'Mat' }));
+    const foodSubcategory = within(dialog).getByRole('combobox', { name: 'Underkategori' });
+    expect(within(foodSubcategory).getByRole('option', { name: 'Kiwi' })).toBeTruthy();
+    expect(within(foodSubcategory).queryByRole('option', { name: 'Boligl\u00e5n' })).toBeNull();
+    expect(within(dialog).getByLabelText('Dato').getAttribute('lang')).toBe('nb');
+    expect(within(dialog).getByLabelText('Beskrivelse (valgfritt)')).toBeTruthy();
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Inntekt' }));
+    expect(within(dialog).queryByRole('radiogroup', { name: 'Hovedkategori' })).toBeNull();
+    expect(within(dialog).queryByRole('combobox', { name: 'Underkategori' })).toBeNull();
   }, 25_000);
 
   it('viser budsjettsiden med ufordelt beløp', async () => {

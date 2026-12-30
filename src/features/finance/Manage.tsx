@@ -1,8 +1,11 @@
+import { OpenStorage } from '@/lib/sync/open';
+import { buildExport, downloadTextFile, exportFileName } from '@/lib/transfer';
 import { useState } from 'react';
 import { CalendarPlus, ChevronRight, Plus, Repeat2 } from 'lucide-react';
 import type { AppData, BudgetCategory, BudgetPeriod, RecurringTransaction } from '@/types';
 import { formatDayFull, today, addDays } from '@/lib/date';
 import { formatOre, parseAmountToOre } from '@/lib/money';
+import { coreCategories } from './model';
 import { iconFor } from '@/lib/icons';
 import { findActivePeriod, sortPeriods } from '@/lib/periods';
 import { pendingOccurrences, intervalLabel } from '@/lib/recurring';
@@ -136,7 +139,7 @@ export function Manage({
   select: (id: string) => void;
   salary: () => void;
 }) {
-  const { dispatch, setTheme, resolvedTheme } = useAppStore();
+  const { dispatch, setTheme, resolvedTheme, adapter } = useAppStore();
   const sync = useCloudSync();
   const [period, setPeriod] = useState<BudgetPeriod | null>();
   const [cat, setCat] = useState<BudgetCategory | null>();
@@ -177,22 +180,44 @@ export function Manage({
           </button>
         )}
       </section>
-      <section className="card">
-        <h2>Konto og brukere</h2>
-        <p>
-          {guest
-            ? 'Alle med lenken kan endre føringer og lønn. Logg inn som eier for å administrere perioder, planer, faste utgifter og kategorier.'
-            : sync.configured
-              ? 'Føringer og nettolønn er delt. Private notater deles ikke.'
-              : 'Budsjettet lagres på denne enheten.'}
-        </p>
-        {sync.configured && <SyncPanel compact />}
-        {!guest && (
-          <button className="soft mt-3" onClick={() => show(true)}>
-            Konto, sikkerhetskopi og import
+      {adapter instanceof OpenStorage ? (
+        <section className="card">
+          <h2>Åpent fellesbudsjett</h2>
+          <p>
+            Alle med lenken kan se, endre og slette føringer, justere budsjettet og administrere perioder og
+            kategorier. Nye beskrivelser er offentlige.
+          </p>
+          <button
+            className="soft"
+            onClick={() =>
+              downloadTextFile(
+                exportFileName('json'),
+                JSON.stringify(buildExport(data), null, 2),
+                'application/json',
+              )
+            }
+          >
+            Last ned budsjettet
           </button>
-        )}
-      </section>
+        </section>
+      ) : (
+        <section className="card">
+          <h2>Konto og brukere</h2>
+          <p>
+            {guest
+              ? 'Alle med lenken kan endre føringer og lønn. Logg inn som eier for å administrere perioder, planer, faste utgifter og kategorier.'
+              : sync.configured
+                ? 'Føringer og nettolønn er delt. Private notater deles ikke.'
+                : 'Budsjettet lagres på denne enheten.'}
+          </p>
+          {sync.configured && <SyncPanel compact />}
+          {!guest && (
+            <button className="soft mt-3" onClick={() => show(true)}>
+              Konto, sikkerhetskopi og import
+            </button>
+          )}
+        </section>
+      )}
       <section className="card row">
         <h2>Utseende</h2>
         <button className="soft" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
@@ -254,7 +279,7 @@ export function Manage({
                 Ny kategori
               </button>
             </div>
-            {data.categories.map((c) => {
+            {coreCategories(data).map((c) => {
               const Icon = iconFor(c.icon);
               return (
                 <button key={c.id} className="row listing" onClick={() => setCat(c)}>

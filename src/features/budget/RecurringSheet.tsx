@@ -10,6 +10,7 @@ import { Button, Field, Switch, TextInput, cx } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
 import { CategoryPicker } from '@/features/transactions/CategoryPicker';
 import { SubcategoryInput } from '@/features/transactions/SubcategoryInput';
+import { coreCategories } from '@/features/finance/model';
 
 const INTERVALS: RecurrenceInterval[] = ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -62,9 +63,7 @@ export function RecurringSheet({
     }
   }, [open, editing]);
 
-  const categories = data.categories
-    .filter((c) => !c.archived && c.id !== 'group_inntekt')
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const categories = coreCategories(data).filter((c) => !c.archived || c.id === editing?.categoryId);
   const selectedCategory = categories.find((c) => c.id === categoryId);
 
   const nameError = submitted && !name.trim() ? 'Gi den faste utgiften et navn.' : undefined;

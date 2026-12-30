@@ -205,6 +205,127 @@
     radial-gradient(ellipse at 80% 140%, #15776f, transparent 72%), linear-gradient(120deg, #103d39, #0c3539);
   padding: clamp(24px, 3vw, 42px);
 }
+.finance .overview-lead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border-radius: 18px;
+  padding: 17px 21px;
+  color: #fff;
+  background: linear-gradient(115deg, #103d39, #0c3539);
+}
+.finance .overview-period {
+  display: grid;
+  gap: 3px;
+}
+.finance .overview-period strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.finance .overview-period span,
+.finance .overview-available small {
+  color: #cee6e2;
+  font-size: 12px;
+}
+.finance .overview-available {
+  text-align: right;
+}
+.finance .overview-available strong {
+  display: block;
+  margin-top: 1px;
+  font-size: clamp(25px, 3vw, 36px);
+  letter-spacing: -0.045em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.finance .overview-budget {
+  min-width: 0;
+}
+.finance .overview-section-head {
+  margin-bottom: 9px;
+}
+.finance .overview-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.finance .overview-budget-card {
+  min-width: 0;
+  padding: 13px 14px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: var(--paper);
+}
+.finance .overview-budget-top,
+.finance .overview-category-name,
+.finance .overview-budget-numbers {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.finance .overview-category-name {
+  justify-content: flex-start;
+  min-width: 0;
+  font-weight: 650;
+}
+.finance .overview-category-name svg {
+  color: var(--sea);
+}
+.finance .overview-remaining {
+  text-align: right;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.finance .overview-budget-card.warn .overview-remaining {
+  color: #c77517;
+}
+.finance .overview-budget-card.bad .overview-remaining {
+  color: rgb(var(--c-danger));
+}
+.finance .overview-budget-numbers {
+  margin-top: 7px;
+  color: var(--quiet);
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.finance .overview-budget-numbers b {
+  color: rgb(var(--c-ink));
+  font-weight: 600;
+}
+.finance .overview-budget-card .rail {
+  margin: 7px 0 4px;
+  height: 5px;
+}
+.finance .overview-budget-card .rail.good {
+  color: var(--sea);
+}
+.finance .overview-budget-card .rail.warn {
+  color: #c77517;
+}
+.finance .overview-budget-card .rail.bad {
+  color: rgb(var(--c-danger));
+}
+.finance .overview-budget-card small {
+  display: block;
+  margin: 0;
+  font-size: 11px;
+}
+.finance .overview-latest {
+  padding: 15px 18px;
+}
+.finance .overview-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.finance .overview-metrics .card {
+  padding: 12px 14px;
+}
+.finance .overview-metrics b {
+  margin-top: 4px;
+  font-size: clamp(17px, 1.8vw, 22px);
+}
 .finance .hero:after {
   content: '';
   position: absolute;
@@ -422,10 +543,8 @@
   fill: var(--quiet);
 }
 .finance .planbar {
-  position: sticky;
-  top: 8px;
-  z-index: 3;
-  box-shadow: 0 5px 18px #1736360a;
+  position: static;
+  box-shadow: none;
 }
 .finance .planbar h2 {
   font-size: 24px;
@@ -548,6 +667,32 @@
   }
 }
 @media (max-width: 660px) {
+  .finance .overview-lead {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px 16px;
+  }
+  .finance .overview-available {
+    width: 100%;
+    text-align: left;
+  }
+  .finance .overview-available strong {
+    font-size: 30px;
+  }
+  .finance .overview-budget-grid {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .finance .overview-budget-card {
+    padding: 11px 12px 9px;
+  }
+  .finance .overview-budget-numbers {
+    font-size: 10px;
+  }
+  .finance .overview-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .finance .hero {
     grid-template-columns: 1fr;
     gap: 24px;

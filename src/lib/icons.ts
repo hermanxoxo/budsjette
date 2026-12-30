@@ -25,5 +25,5 @@ export const ICONS: Record<string, LucideIcon> = {
 export const ICON_KEYS = Object.keys(ICONS);
 
 export function iconFor(key: string): LucideIcon {
-  return ICONS[key] ?? Tag;
+  return Object.prototype.hasOwnProperty.call(ICONS,key) ? ICONS[key] : Tag;
 }

@@ -1,11 +1,12 @@
-import { useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Lock, LockOpen, Pencil, ChevronDown } from 'lucide-react';
 import { formatOre as kr, parseAmountToOre } from '@/lib/money';
 import { iconFor } from '@/lib/icons';
 import type { AppData, BudgetCategory, BudgetPeriod, Transaction } from '@/types';
 import { useAppStore } from '@/state/AppStore';
-import { sumUsed, visibleCategories, stats, sub } from './model';
+import { sumUsed, coreCategories, stats, sub, categoryBudget } from './model';
 import { CategorySheet } from '@/features/budget/CategorySheet';
+import { today } from '@/lib/date';
 
 type Draft = Record<string, string>;
 const amount = (text: string | undefined) => parseAmountToOre(text || '0') ?? 0;
@@ -79,31 +80,29 @@ export function Plan({
   data,
   p,
   rows,
-  guest,
-  login,
   dirty,
 }: {
   data: AppData;
   p: BudgetPeriod;
   rows: Transaction[];
-  guest: boolean;
-  login: () => void;
   dirty: (on: boolean) => void;
 }) {
   const { dispatch } = useAppStore();
+  const [referenceDate, setReferenceDate] = useState(today());
   const [draft, setDraft] = useState<Draft | null>(null);
   const [base, setBase] = useState('');
   const [editing, setEditing] = useState<BudgetCategory>();
+  useEffect(() => {
+    const timer = window.setInterval(() => setReferenceDate(today()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const d = draft ?? initial(p);
   const t = stats(p, rows);
-  const cats = visibleCategories(data, p).filter((c) => c.id !== 'group_inntekt');
+  const cats = coreCategories(data).filter((c) => !c.archived || p.allocations.some((a) => a.categoryId === c.id));
   const total = Object.entries(d).reduce((n, [k, v]) => n + (JSON.parse(k)[1] ? 0 : amount(v)), 0);
-  const signature =
-    unchanged(p) + JSON.stringify(data.categories) + JSON.stringify(data.subcategories.map((s) => s.id));
+  const signature = unchanged(p) + JSON.stringify(data.categories) + JSON.stringify(data.subcategories.map((s) => s.id));
   const conflict = !!draft && base !== signature;
-  const invalid = Object.values(d).some(
-    (v) => v !== '' && ((parseAmountToOre(v) ?? -1) < 0 || amount(v) > 99999999999),
-  );
+  const invalid = Object.values(d).some((v) => v !== '' && ((parseAmountToOre(v) ?? -1) < 0 || amount(v) > 99999999999));
   const childTotal = (id: string) =>
     Object.entries(d).reduce((n, [k, v]) => {
       const [cat, child] = JSON.parse(k);
@@ -132,45 +131,35 @@ export function Plan({
     setDraft(null);
     dirty(false);
   }
-  if (guest) {
-    return (
-      <>
-        <section className="card">
-          <h2>Budsjettplanen er privat</h2>
-          <p>Logg inn for å se planlagte beløp, fordele nettolønnen og lagre endringer.</p>
-          <button className="primary" onClick={login}>
-            <Lock /> Gå til innlogging
-          </button>
-        </section>
-        <section className="card">
-          <h2>Faktiske utbetalinger</h2>
-          <p>Andel av inntekten som er brukt per kategori, inkludert sparing og gjeld.</p>
-          {cats.map((category) => {
-            const Icon = iconFor(category.icon);
-            const spent = rows
-              .filter((t) => t.categoryId === category.id && t.kind !== 'income' && t.kind !== 'adjustment')
-              .reduce((sum, t) => sum + t.amountOre, 0);
-            const ratio = t.totalIncomeOre > 0 ? (100 * spent) / t.totalIncomeOre : 0;
-            return (
-              <div className="rank" key={category.id}>
-                <div className="row">
-                  <Icon />
-                  <span className="fill">{category.name}</span>
-                  <b>{kr(spent)}</b>
-                  <small>{t.totalIncomeOre > 0 ? Math.round(ratio) + ' %' : '–'}</small>
-                </div>
-                <div className="rail">
-                  <i style={{ width: Math.min(ratio, 100) + '%' }} />
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      </>
-    );
-  }
   return (
     <>
+      <section className="card">
+        <h2>Mitt budsjett</h2>
+        <p>31 dager fra periodens registrerte startdato.</p>
+        {cats.map((c) => {
+          const v = categoryBudget(p, rows, c, referenceDate);
+          const Icon = iconFor(c.icon);
+          const tone = v.percent > 100 ? 'bad' : v.percent >= 85 ? 'warn' : 'good';
+          return (
+            <div className="rank" key={c.id}>
+              <div className="row">
+                <Icon />
+                <strong>{c.name}</strong>
+                <b className="ml-auto">{kr(v.remainingOre)} igjen</b>
+              </div>
+              <div className="linelegend">
+                <span>Budsjettert {kr(v.budgetOre)}</span>
+                <span>Brukt {kr(v.actualOre)}</span>
+                <span>Gjenstående {kr(v.remainingOre)}</span>
+              </div>
+              <div className={'rail ' + tone}>
+                <i style={{ width: Math.min(v.percent, 100) + '%' }} />
+              </div>
+              <small>Disponibelt per dag {kr(v.dailyAllowanceOre)} · {Math.round(v.percent)} % brukt</small>
+            </div>
+          );
+        })}
+      </section>
       <section className="card planbar">
         <div className="row">
           <div>
@@ -179,12 +168,9 @@ export function Plan({
           </div>
           {draft ? (
             <>
-              <button className="link" onClick={() => finish(false)}>
-                Forkast
-              </button>
+              <button className="link" onClick={() => finish(false)}>Forkast</button>
               <button disabled={invalid || over || conflict} className="primary" onClick={() => finish(true)}>
-                <LockOpen />
-                Lagre
+                <LockOpen /> Lagre
               </button>
             </>
           ) : (
@@ -196,14 +182,11 @@ export function Plan({
                 dirty(true);
               }}
             >
-              <Lock />
-              Lås opp
+              <Lock /> Lås opp
             </button>
           )}
         </div>
-        <p>
-          <span>Nettolønn</span> {kr(t.salaryOre)} · Planlagt {kr(total)} · Faktisk igjen {kr(t.availableOre)}
-        </p>
+        <p><span>Nettolønn</span> {kr(t.salaryOre)} · Planlagt {kr(total)} · Faktisk igjen {kr(t.availableOre)}</p>
         {draft && <p>Underkategorier fordeles innenfor hovedbeløpet. Planen endrer ikke føringene.</p>}
         {(conflict || invalid || over) && (
           <p role="alert" className="bad">
@@ -219,12 +202,9 @@ export function Plan({
         const Icon = iconFor(c.icon);
         const tx = rows.filter((t) => t.categoryId === c.id);
         const children = data.subcategories.filter(
-          (s) =>
-            s.categoryId === c.id &&
-            (!s.archived || amount(d[key(c.id, s.id)]) || tx.some((t) => sub(t) === s.name)),
+          (s) => s.categoryId === c.id && (!s.archived || amount(d[key(c.id, s.id)]) || tx.some((t) => sub(t) === s.name)),
         );
-        const change = (id = '') =>
-          draft ? (v: string) => setDraft({ ...d, [key(c.id, id)]: v }) : undefined;
+        const change = (id = '') => (draft ? (v: string) => setDraft({ ...d, [key(c.id, id)]: v }) : undefined);
         return (
           <section className="card plan" key={c.id}>
             <Line
@@ -236,12 +216,7 @@ export function Plan({
               extra={
                 <>
                   <Icon />
-                  <button
-                    className="link"
-                    aria-label={'Rediger ' + c.name}
-                    disabled={!!draft}
-                    onClick={() => setEditing(c)}
-                  >
+                  <button className="link" aria-label={'Rediger ' + c.name} disabled={!!draft} onClick={() => setEditing(c)}>
                     <Pencil />
                   </button>
                 </>
@@ -249,10 +224,8 @@ export function Plan({
             />
             <details>
               <summary>
-                <ChevronDown /> {children.length} underkategorier{' '}
-                <span className={childTotal(c.id) > amount(d[key(c.id)]) ? 'bad' : ''}>
-                  {kr(childTotal(c.id))} fordelt
-                </span>
+                <ChevronDown /> Underkategorier · faktisk forbruk{' '}
+                <span className={childTotal(c.id) > amount(d[key(c.id)]) ? 'bad' : ''}>{kr(childTotal(c.id))} fordelt</span>
               </summary>
               {children.map((s) => (
                 <Line
