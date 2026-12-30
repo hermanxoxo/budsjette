@@ -13,7 +13,7 @@ begin
   select user_id into strict owner_id from public.budsjette_state;
   if sharing = 'entries' then
     entries_sql := $entries$
-      select jsonb_build_object('periodId', t->>'periodId', 'kind', t->>'kind',
+      select jsonb_build_object('id', t->>'id', 'periodId', t->>'periodId', 'kind', t->>'kind',
         'categoryId', t->>'categoryId', 'amountOre', (t->>'amountOre')::bigint,
         'date', (t->>'date')::date)
       from jsonb_array_elements(s.data->'transactions') t
@@ -28,8 +28,9 @@ begin
   end if;
   -- Eierens leserett brukes bare for denne avgrensede, ikke-oppdaterbare visningen.
   execute format($view$
-    create view public.budsjette_public with (security_barrier = true) as
+    create or replace view public.budsjette_public with (security_barrier = true) as
     select distinct jsonb_build_object(
+      'revision', s.revision,
       'periods', array(
         select jsonb_build_object('id', p->>'id', 'status', p->>'status',
           'startDate', (p->>'startDate')::date, 'endDate', (p->>'endDate')::date,
@@ -37,9 +38,9 @@ begin
         from jsonb_array_elements(s.data->'periods') p
       ),
       'categories', array(
-        select jsonb_build_object('id', c->>'id', 'name', c->>'name')
+        select jsonb_build_object('id', c->>'id', 'name', c->>'name', 'kind', c->>'kind')
         from jsonb_array_elements(s.data->'categories') c
-        where exists (select from jsonb_array_elements(s.data->'transactions') t
+        where c->>'archived' = 'false' or exists (select from jsonb_array_elements(s.data->'transactions') t
           where t->>'categoryId' = c->>'id')
       ),
       'transactions', array(%s)

@@ -1,28 +1,47 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { BudgetSummary, type SharedBudget } from '@/features/budget/PublicBudget';
 
-afterEach(cleanup);
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/sync/cloud', () => ({ getClient: async () => ({ rpc }) }));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
-it('viser aktiv periode uten redigeringsfelt og lar leseren velge historikk', async () => {
+it('viser redigering av aktiv periode og lar alle velge historikk', async () => {
   const budget: SharedBudget = {
-    categories: [{ id: 'food', name: 'Mat' }],
+    revision: 1,
+    categories: [{ id: 'food', name: 'Mat', kind: 'expense' }],
     periods: [
       { id: 'a', startDate: '2026-01-01', endDate: '2026-01-31', netSalaryOre: 90000, allocations: [], status: 'closed' },
       { id: 'b', startDate: '2026-02-01', endDate: '2026-02-28', netSalaryOre: 70000, allocations: [], status: 'active' },
     ],
     transactions: [
-      { periodId: 'b', kind: 'expense', amountOre: 10000, categoryId: 'food', date: '2026-02-10' },
+      { id: 't', periodId: 'b', kind: 'expense', amountOre: 10000, categoryId: 'food', date: '2026-02-10' },
     ],
   };
   const user = userEvent.setup();
-  render(<BudgetSummary budget={budget} />);
+  const refresh = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  rpc.mockResolvedValue({ error: null });
+  render(<BudgetSummary budget={budget} refresh={refresh} />);
   expect(screen.getByText('600 kr')).toBeTruthy();
   expect(screen.getAllByText('Mat')).toHaveLength(2);
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Ny føring' })).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
+  await user.click(screen.getByRole('button', { name: /Mat/ }));
+  const amount = screen.getByLabelText('Beløp i kroner');
+  await user.clear(amount);
+  await user.type(amount, '75,50');
+  await user.click(screen.getByRole('button', { name: 'Lagre' }));
+  expect(rpc).toHaveBeenCalledWith('edit_shared_budget', expect.objectContaining({
+    expected: 1, operation: 'edit', entry_id: 't', amount: 7550, period_id: 'b',
+  }));
+  expect(refresh).toHaveBeenCalledOnce();
   await user.selectOptions(screen.getByRole('combobox'), 'a');
   expect(screen.queryByText('Mat')).toBeNull();
   expect(screen.getByText('Ingen føringer i perioden.')).toBeTruthy();
