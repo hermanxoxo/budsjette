@@ -1,6 +1,7 @@
 import { StrictMode, Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { PasswordRecoveryGate } from './features/settings/PasswordRecoveryGate';
 import { AppStoreProvider } from './state/AppStore';
 import { CloudSyncProvider } from './state/CloudSync';
 import { ToastProvider } from './ui/Toast';
@@ -70,6 +71,7 @@ if (!container) throw new Error('Fant ikke #root i dokumentet.');
 createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
+      <PasswordRecoveryGate>
       <AppStoreProvider>
         <CloudSyncProvider>
           <ToastProvider>
@@ -77,6 +79,7 @@ createRoot(container).render(
           </ToastProvider>
         </CloudSyncProvider>
       </AppStoreProvider>
+      </PasswordRecoveryGate>
     </ErrorBoundary>
   </StrictMode>,
 );

@@ -3,6 +3,7 @@ import { AlertTriangle, Cloud, CloudOff, LogIn, LogOut, RefreshCw } from 'lucide
 import { useCloudSync, type SyncStatus } from '@/state/CloudSync';
 import { Button, Field, TextInput, cx } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
+import { getClient } from '@/lib/sync/cloud';
 
 const STATUS_TEXT: Record<SyncStatus, string> = {
   disabled: 'Ikke satt opp',
@@ -31,6 +32,7 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   if (!sync.configured) {
     return (
@@ -92,6 +94,24 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
         <Button type="submit" icon={LogIn} loading={busy} fullWidth>
           Logg inn og synkroniser
         </Button>
+        <Button type="button" variant="secondary" fullWidth disabled={busy} onClick={async () => {
+          setFormError(null);
+          setResetMessage(null);
+          if (!email.trim()) { setFormError('Skriv inn e-postadressen din først.'); return; }
+          setBusy(true);
+          try {
+            const client = await getClient();
+            const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).href;
+            const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+            if (error) throw error;
+            setResetMessage('Hvis e-postadressen er registrert, får du en lenke for å velge nytt passord.');
+          } catch {
+            setFormError('Kunne ikke sende lenken. Prøv igjen senere.');
+          } finally {
+            setBusy(false);
+          }
+        }}>Glemt passord?</Button>
+        {resetMessage && <p role="status" className="text-xs text-muted">{resetMessage}</p>}
       </form>
     );
   }
