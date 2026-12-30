@@ -6,6 +6,7 @@ dist-ssr
 .vscode/*
 !.vscode/extensions.json
 coverage
+supabase/.temp/
 # Ekte budsjettdata skal aldri inn i repoet
 *.budsjette-backup.json
 budsjette-eksport*.json
