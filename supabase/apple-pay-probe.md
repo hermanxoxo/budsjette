@@ -2,15 +2,11 @@
 
 The probe verifies which Wallet transaction fields a real iPhone Shortcut can pass to Budsjette. It does not write to Supabase tables, create a draft, send a push notification, or log transaction values.
 
-## Deploy the probe
+## Current setup
 
-1. Install and authenticate the Supabase CLI for the existing project.
-2. Generate a private random token (for example, `openssl rand -hex 32`). Do not put it in the repository or a `VITE_*` variable.
-3. Set it as an Edge Function secret: `supabase secrets set APPLE_PAY_PROBE_TOKEN=<random-token> --project-ref frszuijswnvscupcolpw`.
-4. Deploy: `supabase functions deploy apple-pay-probe --no-verify-jwt --project-ref frszuijswnvscupcolpw`.
-5. Keep the same token in the personal Shortcut's `X-Budsjette-Probe-Token` request header. Treat it like a password. Rotate it with `supabase secrets set` if the Shortcut is shared or the token is exposed.
+The probe is deployed to the existing Supabase project at `https://frszuijswnvscupcolpw.supabase.co/functions/v1/apple-pay-probe`. Its private token is already stored in Supabase Edge Secrets. Use the token provided in the setup conversation in your personal Shortcut's `X-Budsjette-Probe-Token` request header. Treat it like a password; rotate it if the Shortcut is shared or the token is exposed.
 
-The function uses its own token check because Shortcuts cannot safely use a Supabase service-role key. It does not use a service-role key at all. `--no-verify-jwt` disables only the platform JWT check for this endpoint; the custom random token remains required.
+The function uses its own token check because Shortcuts cannot safely use a Supabase service-role key. It does not use a service-role key at all. The platform JWT check is disabled for this endpoint, but the custom random token remains required.
 
 ## Configure a test automation
 

@@ -220,34 +220,6 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
             )}
           </section>
 
-          {/* Apple Pay probe – prototype only */}
-          <section>
-            <SectionHeading title="Apple Pay og varsler" description="Første steg: finn ut hvilke Wallet-felt iPhone faktisk sender." />
-            <div className="space-y-3 rounded-xl border border-line bg-surface2 p-3 text-xs leading-relaxed text-muted">
-              <p>
-                <strong className="font-medium text-ink">Prototype.</strong> Apple Pay-proben viser om
-                Snarveier leverer beløp, butikknavn og dato. Den lagrer ingen betalinger og sender ikke pushvarsel.
-              </p>
-              <ol className="list-inside list-decimal space-y-1.5">
-                <li>Publiser Edge Function-proben i det eksisterende Supabase-prosjektet.</li>
-                <li>Lag en Wallet-automatisering på iPhone og send transaksjonsfeltene til proben.</li>
-                <li>Les svaret i Snarveier. Manglende felt må avklares før vi bygger utkast og varsler.</li>
-              </ol>
-              <a
-                className="inline-flex min-h-9 items-center font-medium text-accent underline-offset-4 hover:underline"
-                href="https://github.com/hermanxoxo/budsjette/blob/main/supabase/apple-pay-probe.md"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Åpne oppsett for Apple Pay-proben
-              </a>
-              <p className="border-t border-line pt-2">
-                Proben bruker en egen token som legges i Supabase Edge Secrets og i din personlige Snarvei.
-                Den bruker ikke eller eksponerer Supabase service-role-nøkkelen.
-              </p>
-            </div>
-          </section>
-
           {/* Utseende */}
           <section>
             <SectionHeading title="Utseende" />
