@@ -38,12 +38,12 @@ export function isOutflow(t: Transaction): boolean {
 }
 
 /** Beløp med fortegn sett fra lommeboka. */
-export function signedAmount(t: Transaction): Ore {
+export function signedAmount(t: Pick<Transaction, 'kind' | 'amountOre'>): Ore {
   if (t.kind === 'income' || t.kind === 'adjustment') return t.amountOre;
   return -t.amountOre;
 }
 
-export function allocationTotal(period: BudgetPeriod): Ore {
+export function allocationTotal(period: Pick<BudgetPeriod, 'allocations'>): Ore {
   return period.allocations.reduce((sum, a) => sum + a.amountOre, 0);
 }
 
@@ -52,8 +52,8 @@ export function allocationFor(period: BudgetPeriod, categoryId: string): Ore {
 }
 
 export function periodTotals(
-  period: BudgetPeriod,
-  transactions: readonly Transaction[],
+  period: Pick<BudgetPeriod, 'id' | 'netSalaryOre' | 'allocations'>,
+  transactions: readonly Pick<Transaction, 'periodId' | 'kind' | 'amountOre'>[],
 ): PeriodTotals {
   let expenseOre = 0;
   let savingOre = 0;

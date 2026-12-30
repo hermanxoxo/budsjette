@@ -44,6 +44,7 @@ jobs:
         run: npm run build
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_PUBLIC_BUDGET: 'true'
           # Synkronisering (valgfritt). Settes under Settings → Secrets and variables → Actions → Variables.
           # Begge verdiene er offentlige; tilgangen styres av innlogging og RLS i Supabase.
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}

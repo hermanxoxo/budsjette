@@ -2,6 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { Transaction, TransactionKind } from '@/types';
 import { useAppStore } from '@/state/AppStore';
+import { useCloudSync } from '@/state/CloudSync';
+import { PublicBudget } from '@/features/budget/PublicBudget';
 import { AppShell } from '@/app/AppShell';
 import { useHashRoute } from '@/app/router';
 import { Dashboard } from '@/features/dashboard/Dashboard';
@@ -22,6 +24,14 @@ const Analysis = lazy(() =>
 );
 
 export function App() {
+  const sync = useCloudSync();
+  if (import.meta.env.VITE_PUBLIC_BUDGET === 'true' && sync.configured && !sync.email) {
+    return <PublicBudget />;
+  }
+  return <PersonalBudget />;
+}
+
+function PersonalBudget() {
   const { data, status, error } = useAppStore();
   const { route, navigate, openNewOnLoad } = useHashRoute();
 
