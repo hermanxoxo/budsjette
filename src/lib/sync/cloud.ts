@@ -33,6 +33,7 @@ export function getClient(): Promise<SupabaseClient> {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
+        flowType: 'pkce',
         detectSessionInUrl: false,
         storageKey: 'budsjette.auth',
       },

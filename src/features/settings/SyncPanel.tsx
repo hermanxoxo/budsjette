@@ -3,7 +3,6 @@ import { AlertTriangle, Cloud, CloudOff, LogIn, LogOut, RefreshCw } from 'lucide
 import { useCloudSync, type SyncStatus } from '@/state/CloudSync';
 import { Button, Field, TextInput, cx } from '@/ui/primitives';
 import { useToast } from '@/ui/Toast';
-import { getClient } from '@/lib/sync/cloud';
 
 const STATUS_TEXT: Record<SyncStatus, string> = {
   disabled: 'Ikke satt opp',
@@ -29,10 +28,9 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
   const ids = useId();
 
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
 
   if (!sync.configured) {
     return (
@@ -49,16 +47,12 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
         className="space-y-3"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!email.trim() || !password) {
-            setFormError('Fyll inn e-post og passord.');
-            return;
-          }
+          if (busy || sent) return;
           setBusy(true);
           setFormError(null);
           try {
-            await sync.signIn(email, password);
-            setPassword('');
-            toast.success('Logget inn. Dataene synkroniseres nå.');
+            await sync.requestLogin(email);
+            setSent(true);
           } catch (err) {
             setFormError(err instanceof Error ? err.message : 'Innlogging feilet.');
           } finally {
@@ -66,52 +60,32 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
           }
         }}
       >
-        {!compact && (
-          <p className="text-xs leading-relaxed text-muted">
-            Logg inn for å få de samme føringene på mobil og PC. Det som ligger på denne enheten,
-            slås sammen med det som ligger i skyen – ingenting overskrives.
-          </p>
-        )}
+        {!compact && <p className="text-xs text-muted">Logg inn for å synkronisere føringene mellom enhetene dine.</p>}
         <Field label="E-post" htmlFor={`${ids}-email`}>
           <TextInput
             id={`${ids}-email`}
             type="email"
-            autoComplete="username"
-            inputMode="email"
+            autoComplete="email"
+            required
+            readOnly={sent || busy}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
         </Field>
-        <Field label="Passord" htmlFor={`${ids}-pw`} error={formError ?? undefined}>
-          <TextInput
-            id={`${ids}-pw`}
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </Field>
-        <Button type="submit" icon={LogIn} loading={busy} fullWidth>
-          Logg inn og synkroniser
-        </Button>
-        <Button type="button" variant="secondary" fullWidth disabled={busy} onClick={async () => {
-          setFormError(null);
-          setResetMessage(null);
-          if (!email.trim()) { setFormError('Skriv inn e-postadressen din først.'); return; }
-          setBusy(true);
-          try {
-            const client = await getClient();
-            const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).href;
-            const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
-            if (error) throw error;
-            setResetMessage('Hvis e-postadressen er registrert, får du en lenke for å velge nytt passord.');
-          } catch {
-            setFormError('Kunne ikke sende lenken. Prøv igjen senere.');
-          } finally {
-            setBusy(false);
-          }
-        }}>Glemt passord?</Button>
-        {resetMessage && <p role="status" className="text-xs text-muted">{resetMessage}</p>}
+        {sent && (
+          <p role="status" className="text-sm text-ink">
+            Åpne lenken i e-posten i samme nettleser på denne enheten. Sjekk søppelpost hvis du ikke finner den.
+          </p>
+        )}
+        {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
+        {sent ? (
+          <Button type="button" variant="secondary" disabled={busy} fullWidth onClick={() => {
+            setSent(false);
+            setFormError(null);
+          }}>Endre e-post eller prøv igjen</Button>
+        ) : (
+          <Button type="submit" icon={LogIn} loading={busy} fullWidth>Send innloggingslenke</Button>
+        )}
       </form>
     );
   }

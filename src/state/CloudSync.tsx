@@ -28,7 +28,7 @@ interface CloudSyncValue {
   email: string | null;
   lastSyncedAt: string | null;
   error: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  requestLogin: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   syncNow: () => void;
 }
@@ -41,7 +41,6 @@ const PUSH_DEBOUNCE_MS = 1500;
 const PULL_INTERVAL_MS = 60_000;
 
 function friendlyAuthError(message: string): string {
-  if (/invalid login credentials/i.test(message)) return 'Feil e-post eller passord.';
   if (/email not confirmed/i.test(message)) return 'E-postadressen er ikke bekreftet ennå.';
   if (/failed to fetch|network/i.test(message)) return 'Får ikke kontakt med serveren. Sjekk nettet.';
   return message;
@@ -166,20 +165,22 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
     };
   }, [userId, run]);
 
-  const signIn = useCallback(async (mail: string, password: string) => {
+  const requestLogin = useCallback(async (mail: string) => {
     const client = await getClient();
-    const { data: res, error: err } = await client.auth.signInWithPassword({
+    const { error } = await client.auth.signInWithOtp({
       email: mail.trim(),
-      password,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
+      },
     });
-    if (err) throw new Error(friendlyAuthError(err.message));
-    setUserId(res.user?.id ?? null);
-    setEmail(res.user?.email ?? null);
+    if (error?.status === 429) throw new Error('For mange forsøk. Vent litt før du prøver igjen.');
+    if (error) throw new Error('Kunne ikke sende e-post. Sjekk adressen og prøv igjen senere.');
   }, []);
 
   const signOut = useCallback(async () => {
     const client = await getClient();
-    await client.auth.signOut();
+    await client.auth.signOut({ scope: 'local' });
     clearSyncState();
     setUserId(null);
     setEmail(null);
@@ -197,11 +198,11 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       email,
       lastSyncedAt,
       error,
-      signIn,
+      requestLogin,
       signOut,
       syncNow,
     }),
-    [status, userId, email, lastSyncedAt, error, signIn, signOut, syncNow],
+    [status, userId, email, lastSyncedAt, error, requestLogin, signOut, syncNow],
   );
 
   return <CloudSyncContext.Provider value={value}>{children}</CloudSyncContext.Provider>;
@@ -213,7 +214,7 @@ const DISABLED: CloudSyncValue = {
   email: null,
   lastSyncedAt: null,
   error: null,
-  signIn: () => Promise.reject(new Error('Synkronisering er ikke satt opp.')),
+  requestLogin: () => Promise.reject(new Error('Synkronisering er ikke satt opp.')),
   signOut: () => Promise.resolve(),
   syncNow: () => undefined,
 };

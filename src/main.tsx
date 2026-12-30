@@ -2,6 +2,7 @@ import { StrictMode, Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { PasswordRecoveryGate } from './features/settings/PasswordRecoveryGate';
+import { EmailLoginGate } from './features/settings/EmailLoginGate';
 import { AppStoreProvider } from './state/AppStore';
 import { CloudSyncProvider } from './state/CloudSync';
 import { ToastProvider } from './ui/Toast';
@@ -72,13 +73,15 @@ createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
       <PasswordRecoveryGate>
-      <AppStoreProvider>
-        <CloudSyncProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </CloudSyncProvider>
-      </AppStoreProvider>
+        <EmailLoginGate>
+          <AppStoreProvider>
+            <CloudSyncProvider>
+              <ToastProvider>
+                <App />
+              </ToastProvider>
+            </CloudSyncProvider>
+          </AppStoreProvider>
+        </EmailLoginGate>
       </PasswordRecoveryGate>
     </ErrorBoundary>
   </StrictMode>,
