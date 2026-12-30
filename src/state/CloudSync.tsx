@@ -174,7 +174,14 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
       },
     });
-    if (error?.status === 429) throw new Error('For mange forsøk. Vent litt før du prøver igjen.');
+    if (error?.status === 429) {
+      const wait = error.message.match(/after (\d+) seconds?/i);
+      if (wait) throw new Error(`Vent ${wait[1]} sekunder. Sjekk om lenken allerede ligger i innboksen.`);
+      if (error.code === 'over_email_send_rate_limit') {
+        throw new Error('Grensen for e-post er nådd. Sjekk innboksen og søppelposten. Prøv igjen om en time hvis du mangler lenken.');
+      }
+      throw new Error('For mange forsøk. Vent litt før du prøver igjen.');
+    }
     if (error) throw new Error('Kunne ikke sende e-post. Sjekk adressen og prøv igjen senere.');
   }, []);
 

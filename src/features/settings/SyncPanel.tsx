@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AlertTriangle, Cloud, CloudOff, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { useCloudSync, type SyncStatus } from '@/state/CloudSync';
 import { Button, Field, TextInput, cx } from '@/ui/primitives';
@@ -12,6 +12,13 @@ const STATUS_TEXT: Record<SyncStatus, string> = {
   offline: 'Frakoblet – synker når nettet er tilbake',
   error: 'Synkronisering feilet',
 };
+
+const retryKey = 'budsjette.loginRetryAt';
+
+function remainingSeconds() {
+  const seconds = Math.ceil((Number(localStorage.getItem(retryKey)) - Date.now()) / 1000);
+  return seconds > 0 && seconds <= 60 ? seconds : 0;
+}
 
 function formatTime(iso: string | null): string {
   if (!iso) return '';
@@ -31,6 +38,13 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [remaining, setRemaining] = useState(remainingSeconds);
+  const waiting = remaining > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => setRemaining(remainingSeconds()), 1000);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
 
   if (!sync.configured) {
     return (
@@ -48,11 +62,18 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy || sent) return;
+          const delay = remainingSeconds();
+          if (delay) {
+            setRemaining(delay);
+            return;
+          }
           setBusy(true);
           setFormError(null);
           try {
             await sync.requestLogin(email);
             setSent(true);
+            localStorage.setItem(retryKey, String(Date.now() + 60_000));
+            setRemaining(60);
           } catch (err) {
             setFormError(err instanceof Error ? err.message : 'Innlogging feilet.');
           } finally {
@@ -78,13 +99,14 @@ export function SyncPanel({ compact = false }: { compact?: boolean }) {
           </p>
         )}
         {formError && <p role="alert" className="text-sm text-danger">{formError}</p>}
+        {waiting && <p className="text-sm text-muted">Sjekk innboksen. Du kan be om ny lenke om {remaining} s.</p>}
         {sent ? (
           <Button type="button" variant="secondary" disabled={busy} fullWidth onClick={() => {
             setSent(false);
             setFormError(null);
           }}>Endre e-post eller prøv igjen</Button>
         ) : (
-          <Button type="submit" icon={LogIn} loading={busy} fullWidth>Send innloggingslenke</Button>
+          <Button type="submit" icon={LogIn} loading={busy} disabled={waiting} fullWidth>Send innloggingslenke</Button>
         )}
       </form>
     );
