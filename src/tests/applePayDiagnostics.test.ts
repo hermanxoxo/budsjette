@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { inspectApplePayPayload } from '../../supabase/functions/_shared/apple-pay-diagnostics';
+import { inspectApplePayPayload, resolveApplePayDate } from '../../supabase/functions/_shared/apple-pay-diagnostics';
+import { isoDateInTimeZone } from '@/lib/date';
 
 describe('Apple Pay field diagnostics', () => {
   it.each([
@@ -28,7 +29,7 @@ describe('Apple Pay field diagnostics', () => {
       amount: { type: 'object', status: 'invalid', reason: 'unsupported_type' },
       merchant: { type: 'object', status: 'invalid', reason: 'expected_string' },
       card: { type: 'object', status: 'ignored', reason: 'optional_field_ignored_expected_string' },
-      date: { type: 'object', status: 'invalid', reason: 'expected_string_or_number' },
+      date: { type: 'object', status: 'valid', reason: 'unsupported_type_uses_server_received_time' },
     });
     expect(JSON.stringify(result)).not.toContain('1234');
     expect(JSON.stringify(result)).not.toContain('KIWI Oslo');
@@ -45,5 +46,20 @@ describe('Apple Pay field diagnostics', () => {
       .toMatchObject({ type: 'object', status: 'invalid', reason: 'expected_string' });
     expect(inspectApplePayPayload({ action: 'wat' }).action)
       .toMatchObject({ type: 'string', status: 'invalid', reason: 'unsupported_action' });
+  });
+
+  it('uses server receive time for missing and malformed dates, preserving the instant', () => {
+    const receivedAt = new Date('2027-01-01T16:04:11.038Z');
+    expect(resolveApplePayDate(undefined, receivedAt)).toEqual({
+      occurredAt: '2027-01-01T16:04:11.038Z', source: 'received_at',
+    });
+    expect(resolveApplePayDate('not-a-wallet-date', receivedAt)).toEqual({
+      occurredAt: '2027-01-01T16:04:11.038Z', source: 'received_at',
+    });
+    expect(resolveApplePayDate({ date: 'not-a-wallet-date' }, receivedAt)).toEqual({
+      occurredAt: '2027-01-01T16:04:11.038Z', source: 'received_at',
+    });
+    const lateWinterReceive = resolveApplePayDate('invalid', new Date('2027-01-01T23:30:00.000Z'));
+    expect(isoDateInTimeZone(lateWinterReceive.occurredAt, 'Europe/Oslo')).toBe('2027-01-02');
   });
 });

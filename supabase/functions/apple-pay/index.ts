@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import * as webpush from 'npm:web-push@3.6.7';
-import { inspectApplePayPayload } from '../_shared/apple-pay-diagnostics.ts';
+import { inspectApplePayPayload, resolveApplePayDate } from '../_shared/apple-pay-diagnostics.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -46,13 +46,6 @@ function parseAmount(value: unknown): number | null {
   if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) return null;
   const amount = Math.round(Number(raw) * 100);
   return Number.isSafeInteger(amount) && amount > 0 && amount <= 99_999_999_999 ? amount : null;
-}
-
-function parseDate(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return new Date().toISOString();
-  if (typeof value !== 'string' && typeof value !== 'number') return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 function displayAmount(amountMinor: number): string {
@@ -106,10 +99,11 @@ async function sendPush(payload: Record<string, unknown>) {
   return { sent, failed };
 }
 
-async function saveDraft(source: Record<string, unknown>, simulated: boolean) {
+async function saveDraft(source: Record<string, unknown>, simulated: boolean, receivedAt: Date) {
   const merchant = typeof source.merchant === 'string' ? source.merchant.trim().replace(/\s+/g, ' ') : '';
   const amountMinor = parseAmount(source.amount);
-  const occurredAt = parseDate(source.date);
+  const dateResolution = resolveApplePayDate(source.date, receivedAt);
+  const occurredAt = dateResolution.occurredAt;
   const cardLabel = typeof source.card === 'string' ? source.card.trim().slice(0, 100) || null : null;
   if (!merchant || merchant.length > 200 || !amountMinor || !occurredAt) {
     return { error: 'missing_payment_details' as const };
@@ -143,7 +137,7 @@ async function saveDraft(source: Record<string, unknown>, simulated: boolean) {
     .select('category_id,subcategory_name')
     .eq('merchant_key', normalizedMerchant)
     .maybeSingle();
-  return { draft, isDuplicate, suggestion: rule ?? null };
+  return { draft, isDuplicate, suggestion: rule ?? null, dateSource: dateResolution.source };
 }
 
 async function pendingCount() {
@@ -173,6 +167,7 @@ async function handle(request: Request): Promise<Response> {
   if (request.method === 'GET') return json({ publicKey: configureVapid() });
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
+  const receivedAt = new Date();
   const expected = Deno.env.get('APPLE_PAY_INTEGRATION_TOKEN') ?? '';
   const supplied = request.headers.get('x-budsjette-integration-token') ?? '';
   if (!expected || !constantTimeEqual(supplied, expected)) return json({ error: 'unauthorized' }, 401);
@@ -246,7 +241,7 @@ async function handle(request: Request): Promise<Response> {
       case 'simulate': {
         const simulated = body.action === 'simulate';
         if (!simulated && !(await config())) return json({ accepted: false, reason: 'integration_disabled' }, 200);
-        const saved = await saveDraft(body, simulated);
+        const saved = await saveDraft(body, simulated, receivedAt);
         if ('error' in saved) {
           console.warn(JSON.stringify({
             event: 'apple_pay_validation_rejected',
@@ -262,6 +257,7 @@ async function handle(request: Request): Promise<Response> {
           event: 'apple_pay_validation_accepted',
           diagnosticId,
           duplicate: saved.isDuplicate,
+          dateSource: saved.dateSource,
           fields: fieldDiagnostics,
         }));
         return json({
@@ -270,6 +266,7 @@ async function handle(request: Request): Promise<Response> {
           draft: saved.draft,
           suggestion: saved.suggestion,
           push: delivery,
+          dateSource: saved.dateSource,
         }, saved.isDuplicate ? 200 : 201);
       }
       case 'list': {

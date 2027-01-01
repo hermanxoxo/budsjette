@@ -5,6 +5,18 @@ export type ApplePayFieldDiagnostic = {
 };
 
 export type ApplePayPayloadDiagnostics = Record<'action' | 'amount' | 'merchant' | 'card' | 'date', ApplePayFieldDiagnostic>;
+export type ApplePayDateResolution = { occurredAt: string; source: 'shortcut' | 'received_at' };
+
+export function resolveApplePayDate(value: unknown, receivedAt = new Date()): ApplePayDateResolution {
+  if (value === undefined || value === null || value === '') {
+    return { occurredAt: receivedAt.toISOString(), source: 'received_at' };
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return { occurredAt: date.toISOString(), source: 'shortcut' };
+  }
+  return { occurredAt: receivedAt.toISOString(), source: 'received_at' };
+}
 
 function valueType(value: unknown): ApplePayFieldDiagnostic['type'] {
   if (value === undefined) return 'missing';
@@ -79,13 +91,18 @@ export function inspectApplePayPayload(source: Record<string, unknown>): ApplePa
         : { type: cardType, status: 'valid', reason: 'accepted' };
 
   const dateType = valueType(source.date);
+  const dateResolution = resolveApplePayDate(source.date);
   let dateReason = 'accepted';
-  if (dateType === 'missing' || dateType === 'null' || source.date === '') dateReason = 'missing_uses_server_received_time';
-  else if (dateType !== 'string' && dateType !== 'number') dateReason = 'expected_string_or_number';
-  else if (Number.isNaN(new Date(source.date as string | number).getTime())) dateReason = 'unparseable_date';
+  if (dateResolution.source === 'received_at') {
+    dateReason = dateType === 'missing' || dateType === 'null' || source.date === ''
+      ? 'missing_uses_server_received_time'
+      : dateType === 'string' || dateType === 'number'
+        ? 'unparseable_date_uses_server_received_time'
+        : 'unsupported_type_uses_server_received_time';
+  }
   const date: ApplePayFieldDiagnostic = {
     type: dateType,
-    status: dateReason === 'accepted' || dateReason === 'missing_uses_server_received_time' ? 'valid' : 'invalid',
+    status: 'valid',
     reason: dateReason,
   };
 
