@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applePayRequest, applicationServerKey, clearApplePayToken, getApplePayToken, saveApplePayToken } from '@/features/applepay/client';
 
 const values = new Map<string, string>();
@@ -9,7 +9,8 @@ const localStorageMock = {
 };
 
 describe('Apple Pay local setup', () => {
-  afterEach(() => { values.clear(); vi.unstubAllGlobals(); });
+  beforeEach(() => { vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co'); });
+  afterEach(() => { values.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   it('stores the integration token only in local device storage', () => {
     vi.stubGlobal('localStorage', localStorageMock);
