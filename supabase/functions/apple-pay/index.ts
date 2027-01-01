@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import * as webpush from 'npm:web-push@3.6.7';
+import { inspectApplePayPayload } from '../_shared/apple-pay-diagnostics.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -187,6 +188,18 @@ async function handle(request: Request): Promise<Response> {
     return json({ error: 'invalid_json' }, 400);
   }
 
+  const diagnosticId = crypto.randomUUID();
+  const fieldDiagnostics = inspectApplePayPayload(body);
+  const knownActions = new Set(['status', 'set_enabled', 'subscribe', 'unsubscribe', 'test_push', 'ingest', 'simulate', 'list', 'get_draft', 'dismiss', 'confirm']);
+  const diagnosePayload = body.action === 'ingest' || body.action === 'simulate' || !knownActions.has(String(body.action));
+  if (diagnosePayload) {
+    console.info(JSON.stringify({
+      event: 'apple_pay_payload_diagnostic',
+      diagnosticId,
+      fields: fieldDiagnostics,
+    }));
+  }
+
   try {
     switch (body.action) {
       case 'status': {
@@ -234,9 +247,23 @@ async function handle(request: Request): Promise<Response> {
         const simulated = body.action === 'simulate';
         if (!simulated && !(await config())) return json({ accepted: false, reason: 'integration_disabled' }, 200);
         const saved = await saveDraft(body, simulated);
-        if ('error' in saved) return json({ error: saved.error }, 400);
+        if ('error' in saved) {
+          console.warn(JSON.stringify({
+            event: 'apple_pay_validation_rejected',
+            diagnosticId,
+            error: saved.error,
+            fields: fieldDiagnostics,
+          }));
+          return json({ error: saved.error, diagnosticId, fields: fieldDiagnostics }, 400);
+        }
         let delivery = { sent: 0, failed: 0 };
         if (!saved.isDuplicate) delivery = await notificationFor(saved.draft, simulated);
+        console.info(JSON.stringify({
+          event: 'apple_pay_validation_accepted',
+          diagnosticId,
+          duplicate: saved.isDuplicate,
+          fields: fieldDiagnostics,
+        }));
         return json({
           accepted: true,
           duplicate: saved.isDuplicate,
@@ -291,7 +318,7 @@ async function handle(request: Request): Promise<Response> {
         return json({ ok: true, pending: await pendingCount() });
       }
       default:
-        return json({ error: 'unknown_action' }, 400);
+        return json({ error: 'unknown_action', diagnosticId, fields: fieldDiagnostics }, 400);
     }
   } catch {
     console.error('apple_pay_request_failed');
