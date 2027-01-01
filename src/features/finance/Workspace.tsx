@@ -14,7 +14,7 @@ import type { AppData, Transaction, BudgetPeriod } from '@/types';
 import { useAppStore } from '@/state/AppStore';
 import { useCloudSync } from '@/state/CloudSync';
 import { sortPeriods, findActivePeriod } from '@/lib/periods';
-import { today } from '@/lib/date';
+import { isoDateInTimeZone, today } from '@/lib/date';
 import { TransactionSheet } from '@/features/transactions/TransactionSheet';
 import { Overview } from './Overview';
 import { Plan } from './Plan';
@@ -42,6 +42,7 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
   const [page, go] = useState(Math.max(0, paths.indexOf(location.hash.slice(2))));
   const [editor, setEditor] = useState<Editor>();
   const [paymentDraft, setPaymentDraft] = useState<{ draft: ApplePayDraft; suggestion: ApplePaySuggestion | null }>();
+  const [applePayConfirmError, setApplePayConfirmError] = useState('');
   const [dirty, setDirty] = useState(false);
   const periods = sortPeriods(data.periods).reverse();
   const p = periods.find((x) => x.id === selection) ?? findActivePeriod(periods) ?? periods[0];
@@ -74,6 +75,7 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
     const result = await applePayRequest<{ pending: number }>(token, 'status');
     updateAppBadge(result.pending);
     announcePendingPaymentsChanged();
+    setApplePayConfirmError('');
     setPaymentDraft(undefined);
   };
   const openPaymentDraft = async (draft: ApplePayDraft) => {
@@ -185,6 +187,7 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
           </div>
         )}
         {!guest && sync.error && <p role="alert">{sync.error}</p>}
+        {applePayConfirmError && <p className="card text-sm text-danger" role="alert">{applePayConfirmError}</p>}
         {p && page === 0 && <Overview data={data} p={p} rows={rows} edit={edit} open={open} openPaymentDraft={(draft) => void openPaymentDraft(draft)} />}
         {p && page === 1 && (
           <Plan
@@ -237,7 +240,11 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
           defaultDate={dateInLocalTime(paymentDraft.draft.occurred_at)}
           defaultCategoryId={data.categories.some((category) => category.id === paymentDraft.suggestion?.category_id && !category.archived)
             ? paymentDraft.suggestion?.category_id : undefined}
-          defaultSubcategoryName={paymentDraft.suggestion?.subcategory_name}
+          defaultSubcategoryName={data.subcategories.some((subcategory) =>
+            subcategory.categoryId === paymentDraft.suggestion?.category_id &&
+            subcategory.name === paymentDraft.suggestion?.subcategory_name &&
+            !subcategory.archived)
+            ? paymentDraft.suggestion?.subcategory_name : null}
           initialAmountOre={paymentDraft.draft.amount_minor}
           initialNote={paymentDraft.draft.merchant}
           sourceDraftId={paymentDraft.draft.id}
@@ -250,7 +257,9 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
           onDraftSaved={(id, categoryId, subcategoryName) => {
             if (!categoryId) return;
             window.setTimeout(() => {
-              void flush().then(() => confirmDraft(id, categoryId, subcategoryName)).catch(() => undefined);
+              void flush().then(() => confirmDraft(id, categoryId, subcategoryName)).catch(() => {
+                setApplePayConfirmError('Apple Pay-bekreftelsen feilet. Kontroller Føringer før du prøver igjen; samme utkast kan ikke lagres dobbelt.');
+              });
             }, 0);
           }}
         />
@@ -260,7 +269,5 @@ export function Workspace({ data, sharedEdit }: { data: AppData; sharedEdit?: (f
 }
 
 function dateInLocalTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return today();
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  return isoDateInTimeZone(value) ?? today();
 }

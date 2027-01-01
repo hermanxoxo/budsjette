@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BellRing, X } from 'lucide-react';
-import { formatDayFull } from '@/lib/date';
+import { formatDayFull, isoDateInTimeZone } from '@/lib/date';
 import { formatOre } from '@/lib/money';
 import { APPLE_PAY_PENDING_EVENT, applePayRequest, getApplePayToken, updateAppBadge, type ApplePayDraft } from './client';
 
@@ -9,6 +9,11 @@ export function PendingPayments({ onOpen }: { onOpen: (draft: ApplePayDraft) => 
   const [drafts, setDrafts] = useState<ApplePayDraft[]>([]);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+
+  const localDate = (value: string) => {
+    const norwayDate = isoDateInTimeZone(value);
+    return norwayDate ? formatDayFull(norwayDate) : 'Ukjent dato';
+  };
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -57,7 +62,7 @@ export function PendingPayments({ onOpen }: { onOpen: (draft: ApplePayDraft) => 
         <div key={draft.id} className="row listing gap-3">
           <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(draft)}>
             <strong className="block truncate text-sm text-ink">{draft.merchant}{draft.is_simulated ? ' · Test' : ''}</strong>
-            <small className="text-muted">{formatDayFull(draft.occurred_at.slice(0, 10))}</small>
+            <small className="text-muted">{localDate(draft.occurred_at)}</small>
           </button>
           <button className="font-semibold tabular-nums text-ink" onClick={() => onOpen(draft)}>{formatOre(draft.amount_minor)}</button>
           <button className="soft !min-h-9 !px-2" disabled={busyId === draft.id} onClick={() => void dismiss(draft)} aria-label={'Avvis ' + draft.merchant} title="Avvis betaling">

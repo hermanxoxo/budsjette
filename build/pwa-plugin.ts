@@ -115,9 +115,13 @@ self.addEventListener('notificationclick', (event) => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
       if (new URL(client.url).origin === self.location.origin && 'navigate' in client) {
-        await client.navigate(target);
-        await client.focus();
-        return;
+        try {
+          await client.navigate(target);
+          await client.focus();
+          return;
+        } catch {
+          // Fall through to openWindow if the existing client cannot be navigated.
+        }
       }
     }
     await self.clients.openWindow(target);
